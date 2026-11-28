@@ -497,6 +497,18 @@ _RESEARCH_STYLES = f"""
   font-size: 1.5rem; font-weight: 800; letter-spacing: -.02em; color: {_T['ink']};
 }}
 .st-key-research-body [data-testid="stMetricDelta"] {{ font-size: 12.5px; font-weight: 700; }}
+/* Tiles and cards that sit alone in a column grow to the row's tallest, so a row's boxes line up
+   whether or not each one has a delta line, a wrapped label or a shorter chart. */
+.st-key-research-body [data-testid="stColumn"] {{ display: flex; flex-direction: column; }}
+.st-key-research-body [data-testid="stColumn"] > [data-testid="stVerticalBlock"] {{ flex: 1 1 auto; }}
+.st-key-research-body [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > :only-child {{
+  flex: 1 1 auto; display: flex; flex-direction: column;
+}}
+.st-key-research-body [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > :only-child > [data-testid="stMetric"],
+.st-key-research-body [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > :only-child > [class*="st-key-research-card-"],
+.st-key-research-body [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [class*="st-key-research-card-"]:only-child {{
+  flex: 1 1 auto;
+}}
 @media (max-width: 640px) {{
   .st-key-research-body [class*="st-key-research-card-"] {{ padding: 12px 14px; }}
   .st-key-research-body [data-testid="stMetric"] {{ min-height: 0; }}
