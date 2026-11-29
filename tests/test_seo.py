@@ -110,7 +110,7 @@ class TestStockPage:
         assert context['meta_description'].startswith('Berapa dividen BBCA?')
         assert '"@type": "FAQPage"' in html
         assert 'Riwayat Dividen BBCA 2 tahun terakhir' in html
-        assert 'href="/calendar"' in html
+        assert 'href="/kalender-dividen"' in html
 
     def test_page_has_unique_seo_metadata_and_content(self):
         html = seo.render_stock_page('BBCA.JK')

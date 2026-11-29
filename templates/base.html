@@ -45,10 +45,28 @@
     .peers a { display: block; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; color: var(--green); text-decoration: none; }
     .muted { color: var(--muted); font-size: 14px; }
     footer { text-align: center; color: var(--muted); font-size: 13px; padding: 24px 16px; }
+    table a { color: var(--green); font-weight: 600; }
+    .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 13px; border: 1px solid transparent; }
+    .pill.scheduled { background: #DCFCE7; color: var(--green-dark); }
+    .pill.past { background: #EEF1F0; color: var(--muted); }
+    .pill.estimate { background: #FEF3C7; color: #92400E; border-color: #FCD34D; }
+    .months { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; padding: 0; margin: 0; list-style: none; }
+    .month-card { display: flex; flex-direction: column; gap: 2px; height: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; color: var(--text); text-decoration: none; }
+    .month-card:hover { border-color: var(--green); }
+    .month-card.empty { opacity: .6; }
+    .month-name { font-weight: 700; color: var(--green); font-size: 1.1rem; }
+    .month-count { font-weight: 600; }
+    .month-top { font-size: 14px; color: var(--green-dark); }
+    .month-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 0; }
+    .month-tabs a { padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--green); text-decoration: none; font-size: 14px; }
+    .month-tabs a[aria-current="page"] { background: var(--green); border-color: var(--green); color: #fff; }
+    .pager { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 32px; }
+    .pager a { color: var(--green); font-weight: 600; }
+    .peers .current { display: block; padding: 6px 10px; border-radius: 6px; background: var(--green); color: #fff; }
   </style>
 </head>
 <body>
-  <header><a href="/">🪙 Panen Dividen</a><nav><a href="/stock_picker">Screener Saham Dividen</a><a href="/calendar">Kalender Dividen</a></nav></header>
+  <header><a href="/">🪙 Panen Dividen</a><nav><a href="/stock_picker">Screener Saham Dividen</a><a href="/kalender-dividen">Kalender Dividen</a></nav></header>
   <main>
     {% block content %}{% endblock %}
   </main>

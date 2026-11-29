@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+
+{% block meta %}
+  <meta name="description" content="{{ meta_description }}">
+  {% if noindex %}<meta name="robots" content="noindex">{% endif %}
+  <link rel="canonical" href="{{ canonical }}">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="id_ID">
+  <meta property="og:title" content="{{ title }}">
+  <meta property="og:description" content="{{ meta_description }}">
+  <meta property="og:url" content="{{ canonical }}">
+  <meta property="og:image" content="https://github.com/mitbal/harvest/blob/master/asset/calendar.png?raw=true">
+  <script type="application/ld+json">{{ json_ld | safe }}</script>
+{% endblock %}
+
+{% block content %}
+  {% include "_calendar_crumbs.html" %}
+
+  <h1>{{ h1 }}</h1>
+  <p>{{ summary }}</p>
+  <a class="cta" href="{{ app_url }}">Buka kalender interaktif →</a>
+  <p class="muted">Tampilan kalender setahun penuh, filter saham syariah, dan gambar kalender yang bisa dibagikan.</p>
+
+  <dl class="stats">
+    {% for label, value in stats %}
+    <div class="stat"><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+    {% endfor %}
+  </dl>
+  {% if updated %}<p class="muted">Data diperbarui: {{ updated }}</p>{% endif %}
+
+  {% if is_hub %}
+  <h2>Jadwal Dividen Terdekat ({{ upcoming_days }} Hari ke Depan)</h2>
+  {% if upcoming %}
+  {% with rows = upcoming %}{% include "_calendar_table.html" %}{% endwith %}
+  {% else %}
+  <p class="panel">Belum ada jadwal ex-date dalam {{ upcoming_days }} hari ke depan.</p>
+  {% endif %}
+  {% if this_month %}<p><a href="{{ this_month.url }}">Lihat semua jadwal dividen bulan {{ this_month.name }} {{ year }} →</a></p>{% endif %}
+  {% endif %}
+
+  <h2>{% if estimate_year %}Perkiraan {% endif %}Jadwal Dividen {{ year }} per Bulan</h2>
+  <ul class="months">
+    {% for m in months %}
+    <li>
+      <a class="month-card{% if not m.count %} empty{% endif %}" href="{{ m.url }}">
+        <span class="month-name">{{ m.name }}</span>
+        <span class="month-count">{{ m.count }} dividen{% if m.estimate_only %} · perkiraan{% endif %}</span>
+        {% if m.count %}<span class="muted">Rata-rata yield {{ m.avg_yield }}</span>{% endif %}
+        {% if m.top %}<span class="month-top">{{ m.top | join(", ") }}</span>{% endif %}
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+
+  {% if top_yields %}
+  <h2>Dividend Yield Tertinggi {{ year }}</h2>
+  {% with rows = top_yields %}{% include "_calendar_table.html" %}{% endwith %}
+  <p class="muted">Yield dihitung dari dividen per saham dibagi harga saham terkini.</p>
+  {% endif %}
+
+  {% if faq %}
+  <h2>Pertanyaan Seputar Kalender Dividen {{ year }}</h2>
+  {% for question, answer in faq %}
+  <div class="panel faq"><h3>{{ question }}</h3><p>{{ answer }}</p></div>
+  {% endfor %}
+  {% endif %}
+
+  {% include "_calendar_years.html" %}
+{% endblock %}

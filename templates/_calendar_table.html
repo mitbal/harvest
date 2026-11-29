@@ -1,0 +1,18 @@
+<div class="table-wrap">
+  <table>
+    <thead><tr><th>Ex-date</th><th>Cum date (batas beli)</th><th>Saham</th><th>Sektor</th><th class="num">Dividen per saham</th><th class="num">Yield</th><th>Status</th></tr></thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td><time datetime="{{ row.iso }}">{{ row.ex_date }}</time></td>
+        <td>{{ row.cum_date }}</td>
+        <td>{% if row.url %}<a href="{{ row.url }}" title="Dividen {{ row.ticker }}">{{ row.ticker }}</a>{% else %}{{ row.ticker }}{% endif %}</td>
+        <td>{{ row.sector or '-' }}</td>
+        <td class="num">{{ row.amount }}</td>
+        <td class="num">{{ row.yield }}</td>
+        <td><span class="pill {{ row.status_class }}">{{ row.status }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

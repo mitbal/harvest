@@ -14,7 +14,7 @@ from starlette.middleware import Middleware
 from starlette.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from harvest import memwatch, seo, share, webhooks
+from harvest import memwatch, seo, seo_calendar, share, webhooks
 from harvest.utils import setup_logging
 
 
@@ -95,6 +95,29 @@ async def stock_page(request):
 
     # The VISIT log comes from the page's beacon (visit_beacon), so HTML-only scrapers never reach it.
     return HTMLResponse(html, headers=_CACHE_HEADERS)
+
+
+async def sitemap_calendar_xml(request):
+    try:
+        body = await run_in_threadpool(seo_calendar.render_sitemap)
+    except Exception:
+        logger.exception('failed to build calendar sitemap')
+        return Response(status_code=503, headers={'Retry-After': '300'})
+    return Response(body, media_type='application/xml', headers=_CACHE_HEADERS)
+
+
+async def calendar_page(request):
+    """/kalender-dividen, /kalender-dividen/<tahun> and /kalender-dividen/<tahun>/<bulan>."""
+    year, month = request.path_params.get('year'), request.path_params.get('month')
+    try:
+        status, body = await run_in_threadpool(seo_calendar.resolve, year, month)
+    except Exception:
+        logger.exception('failed to render calendar page %s', request.url.path)
+        return HTMLResponse('Layanan sedang sibuk, coba lagi nanti.', status_code=503, headers={'Retry-After': '300'})
+    if status == 301:
+        query = f'?{request.url.query}' if request.url.query else ''
+        return RedirectResponse(f'{body}{query}', status_code=301)
+    return HTMLResponse(body, status_code=status, headers=_CACHE_HEADERS if status == 200 else None)
 
 
 async def visit_beacon(request):
@@ -195,6 +218,34 @@ class StockCanonicalMiddleware:
         return await self.app(scope, receive, send_with_link)
 
 
+class CalendarCanonicalMiddleware:
+    """Point the interactive JKSE calendar (``/calendar?view=monthly&year=2025&month=6``) at its crawlable page.
+
+    The Streamlit shell has no content for crawlers, so the "kalender dividen" signals go to
+    ``/kalender-dividen`` instead, the same way StockCanonicalMiddleware does for stocks.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope['type'] != 'http' or scope['path'].rstrip('/') != seo_calendar.APP_PATH:
+            return await self.app(scope, receive, send)
+
+        params = {k: v[0] for k, v in parse_qs(scope.get('query_string', b'').decode('latin-1')).items()}
+        canonical = seo_calendar.app_canonical(params)
+        if canonical is None:
+            return await self.app(scope, receive, send)
+        link = f'<{canonical}>; rel="canonical"'.encode()
+
+        async def send_with_link(message):
+            if message['type'] == 'http.response.start':
+                message['headers'] = [*message.get('headers', []), (b'link', link)]
+            await send(message)
+
+        return await self.app(scope, receive, send_with_link)
+
+
 app = st.App(
     'main.py',
     routes=[
@@ -204,11 +255,15 @@ app = st.App(
         # Old static sitemap URL, possibly already submitted to Search Console.
         Route('/sitemap_full.xml', sitemap_stocks_xml),
         Route('/stock_picker/{ticker}', stock_page),
+        Route('/sitemap_calendar.xml', sitemap_calendar_xml),
+        Route('/kalender-dividen', calendar_page),
+        Route('/kalender-dividen/{year}', calendar_page),
+        Route('/kalender-dividen/{year}/{month}', calendar_page),
         Route('/visit/stock_page', visit_beacon, methods=['POST']),
         *SHARE_ROUTES,
         Route('/webhooks/bmc', webhooks.bmc_webhook, methods=['POST']),
         Route('/webhooks/trakteer', webhooks.trakteer_webhook, methods=['POST']),
         Route('/webhooks/telegram', webhooks.telegram_webhook, methods=['POST']),
     ],
-    middleware=[Middleware(StockCanonicalMiddleware)],
+    middleware=[Middleware(StockCanonicalMiddleware), Middleware(CalendarCanonicalMiddleware)],
 )

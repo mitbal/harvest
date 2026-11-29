@@ -1,0 +1,3 @@
+<nav class="crumbs" aria-label="Breadcrumb">
+  {% for name, path in crumbs %}{% if not loop.last %}<a href="{{ path }}">{{ name }}</a> › {% else %}{{ name }}{% endif %}{% endfor %}
+</nav>

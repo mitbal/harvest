@@ -1,0 +1,9 @@
+{% if year_links %}
+<h2>Kalender Dividen Tahun Lain</h2>
+<ul class="peers">
+  {% for link in year_links %}
+  <li>{% if link.current %}<span class="current">{{ link.year }}</span>{% else %}<a href="{{ link.url }}">Kalender dividen {{ link.year }}{% if link.estimate %} <span class="muted">· perkiraan</span>{% endif %}</a>{% endif %}</li>
+  {% endfor %}
+</ul>
+{% endif %}
+<p class="muted">Cari dividen saham tertentu? Buka <a href="/stock_picker">screener saham dividen</a> atau halaman dividen tiap saham, misalnya <a href="/stock_picker/bbca">dividen BBCA</a>.</p>

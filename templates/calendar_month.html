@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+
+{% block meta %}
+  <meta name="description" content="{{ meta_description }}">
+  {% if noindex %}<meta name="robots" content="noindex">{% endif %}
+  <link rel="canonical" href="{{ canonical }}">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="id_ID">
+  <meta property="og:title" content="{{ title }}">
+  <meta property="og:description" content="{{ meta_description }}">
+  <meta property="og:url" content="{{ canonical }}">
+  <meta property="og:image" content="https://github.com/mitbal/harvest/blob/master/asset/calendar.png?raw=true">
+  <script type="application/ld+json">{{ json_ld | safe }}</script>
+{% endblock %}
+
+{% block content %}
+  {% include "_calendar_crumbs.html" %}
+
+  <h1>{{ h1 }}</h1>
+  <p>{{ summary }}</p>
+
+  <nav class="month-tabs" aria-label="Bulan {{ year }}">
+    {% for m in months %}<a href="{{ m.url }}"{% if m.current %} aria-current="page"{% endif %}>{{ m.name }}</a>{% endfor %}
+  </nav>
+
+  {% if rows %}
+  <h2>Daftar Ex-Date Dividen {{ name }}</h2>
+  {% include "_calendar_table.html" %}
+  <p class="muted">
+    Cum date adalah batas terakhir membeli saham agar berhak atas dividen. Yield dihitung dari harga saham terkini.
+    {% if has_estimates %}Status "Perkiraan" berarti emiten belum mengumumkan jadwalnya; tanggal dan nilai diambil dari dividen tahun lalu.{% endif %}
+  </p>
+  {% else %}
+  <p class="panel">Belum ada jadwal ex-date dividen yang tercatat untuk {{ name }}.</p>
+  {% endif %}
+
+  <a class="cta" href="{{ app_url }}">Lihat {{ month_name }} di kalender interaktif →</a>
+
+  {% if faq %}
+  <h2>Pertanyaan Seputar Dividen {{ name }}</h2>
+  {% for question, answer in faq %}
+  <div class="panel faq"><h3>{{ question }}</h3><p>{{ answer }}</p></div>
+  {% endfor %}
+  {% endif %}
+
+  <nav class="pager" aria-label="Bulan sebelum dan sesudahnya">
+    {% if prev_link %}<a href="{{ prev_link.url }}">← {{ prev_link.name }}</a>{% else %}<span></span>{% endif %}
+    <a href="{{ year_url }}">Kalender dividen {{ year }}</a>
+    {% if next_link %}<a href="{{ next_link.url }}">{{ next_link.name }} →</a>{% else %}<span></span>{% endif %}
+  </nav>
+{% endblock %}
