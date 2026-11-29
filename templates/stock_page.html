@@ -31,7 +31,7 @@
   {% if updated %}<p class="muted">Data diperbarui: {{ updated }}</p>{% endif %}
 
   {% if yearly_dividends %}
-  <h2>Total Dividen {{ ticker }} per Tahun</h2>
+  <h2>Riwayat Dividen {{ ticker }} {{ history_span }}</h2>
   <div class="table-wrap">
     <table>
       <thead><tr><th>Tahun fiskal</th><th class="num">Total dividen per saham</th><th class="num">Jumlah pembagian</th></tr></thead>
@@ -45,7 +45,7 @@
   {% endif %}
 
   {% if recent_dividends %}
-  <h2>Jadwal & Riwayat Dividen {{ ticker }}</h2>
+  <h2>Jadwal Dividen {{ ticker }}: Ex-date & Tanggal Pembayaran</h2>
   <div class="table-wrap">
     <table>
       <thead><tr><th>Ex-date</th><th>Tanggal pembayaran</th><th class="num">Dividen per saham</th><th>Jenis</th></tr></thead>
@@ -56,6 +56,15 @@
       </tbody>
     </table>
   </div>
+  {% endif %}
+
+  <p class="muted">Cari jadwal dividen saham lain? Lihat <a href="/calendar">kalender dividen saham Indonesia</a>.</p>
+
+  {% if faq %}
+  <h2>Pertanyaan Seputar Dividen {{ ticker }}</h2>
+  {% for question, answer in faq %}
+  <div class="panel faq"><h3>{{ question }}</h3><p>{{ answer }}</p></div>
+  {% endfor %}
   {% endif %}
 
   {% if description %}

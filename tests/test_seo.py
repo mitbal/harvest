@@ -94,9 +94,28 @@ class TestHelpers:
 
 class TestStockPage:
 
+    def test_title_names_the_year_only_while_the_latest_dividend_is_recent(self):
+        with patch.object(seo, '_today', return_value=pd.Timestamp('2026-11-29')):
+            assert seo.build_stock_context('BBCA.JK')['title'].startswith('Dividen BBCA 2026: Rp336 per Saham')
+        with patch.object(seo, '_today', return_value=pd.Timestamp('2029-01-05')):
+            assert seo.build_stock_context('BBCA.JK')['title'].startswith('Dividen BBCA: Rp336 per Saham')
+
+    def test_faq_answers_yield_schedule_and_yearly_total(self):
+        with patch.object(seo, '_today', return_value=pd.Timestamp('2026-11-29')):
+            context = seo.build_stock_context('BBCA.JK')
+            html = seo.render_stock_page('BBCA.JK')
+        questions = [q for q, _ in context['faq']]
+        assert questions == ['Berapa dividen yield BBCA?', 'Kapan jadwal dividen BBCA?', 'Berapa total dividen BBCA tahun 2025?']
+        assert 'Dividen terakhir BBCA sebesar Rp281 per saham dengan ex-date 30-03-2026' in context['faq'][1][1]
+        assert context['meta_description'].startswith('Berapa dividen BBCA?')
+        assert '"@type": "FAQPage"' in html
+        assert 'Riwayat Dividen BBCA 2 tahun terakhir' in html
+        assert 'href="/calendar"' in html
+
     def test_page_has_unique_seo_metadata_and_content(self):
         html = seo.render_stock_page('BBCA.JK')
-        assert '<title>Dividen BBCA: Yield 5,31%, Jadwal &amp; Riwayat | Panen Dividen</title>' in html
+        assert 'Dividen BBCA' in html.split('<title>')[1].split('</title>')[0]
+        assert 'Rp336 per Saham, Yield 5,31% | Panen Dividen</title>' in html
         assert '<link rel="canonical" href="https://panendividen.com/stock_picker/bbca">' in html
         assert 'Rp336 per saham' in html
         assert '<td>2025</td><td class="num">Rp336</td>' in html

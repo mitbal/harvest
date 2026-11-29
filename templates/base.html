@@ -18,7 +18,13 @@
     * { box-sizing: border-box; }
     body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 "Source Sans Pro", "Source Sans 3", system-ui, sans-serif; }
     header { background: var(--green-dark); color: #fff; padding: 12px 16px; }
+    header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
     header a { color: #fff; text-decoration: none; font-weight: 700; }
+    header nav { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+    header nav a { font-weight: 400; font-size: 14px; }
+    .faq { margin-bottom: 8px; }
+    .faq h3 { font-size: 1rem; margin: 0 0 4px; }
+    .faq p { margin: 0; }
     main { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
     nav.crumbs { font-size: 14px; color: var(--muted); margin-bottom: 8px; }
     nav.crumbs a { color: var(--muted); }
@@ -42,7 +48,7 @@
   </style>
 </head>
 <body>
-  <header><a href="/">🪙 Panen Dividen</a></header>
+  <header><a href="/">🪙 Panen Dividen</a><nav><a href="/stock_picker">Screener Saham Dividen</a><a href="/calendar">Kalender Dividen</a></nav></header>
   <main>
     {% block content %}{% endblock %}
   </main>

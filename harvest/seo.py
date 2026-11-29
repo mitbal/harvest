@@ -259,6 +259,11 @@ def _peers(table, symbol, sector, limit=8):
     ]
 
 
+def _today():
+    """Today's date; its own function so tests can pin it."""
+    return pd.Timestamp.today().normalize()
+
+
 def build_stock_context(symbol):
     """Return the template context for a stock, or None if the ticker is unknown."""
     table, updated = load_score_table()
@@ -306,14 +311,54 @@ def build_stock_context(symbol):
     ]
 
     canonical = stock_page_url(symbol)
-    if _num(row.get('lastDiv')):
-        title = f'Dividen {ticker}: Yield {dividend_yield}, Jadwal & Riwayat | Panen Dividen'
+    latest = recent[0] if recent else None
+    latest_ex = pd.to_datetime(latest['ex_date'], format='%d-%m-%Y', errors='coerce') if latest else pd.NaT
+    today = _today()
+    # Searchers type the year ("dividen bmri 2026"); only claim it when the latest dividend is that recent.
+    recent_year = latest_ex.year if pd.notna(latest_ex) and latest_ex.year >= today.year - 1 else None
+    history_span = f'{len(yearly)} tahun terakhir' if yearly else ''
+
+    pays_now = bool(_num(row.get('lastDiv')))
+    if pays_now and recent_year:
+        title = f'Dividen {ticker} {recent_year}: {last_div} per Saham, Yield {dividend_yield} | Panen Dividen'
+    elif pays_now:
+        title = f'Dividen {ticker}: {last_div} per Saham, Yield {dividend_yield} | Panen Dividen'
     else:
         title = f'Dividen {ticker}: Riwayat & Profil Saham | Panen Dividen'
-    meta_description = (
-        f'Riwayat dividen saham {ticker} ({company}): dividen {last_div} per saham, yield {dividend_yield}, '
-        f'jadwal ex-date dan pembayaran, serta pertumbuhan pendapatan dan laba.'
+
+    # Answer the "berapa / kapan / N tahun terakhir" questions people search with, right in the snippet.
+    if pays_now:
+        meta_description = f'Berapa dividen {ticker}? {company} membagikan {last_div} per saham (yield {dividend_yield})'
+        if latest:
+            meta_description += f', ex-date terakhir {latest["ex_date"]}'
+        meta_description += '. '
+    else:
+        meta_description = f'Profil dividen saham {ticker} ({company}). '
+    meta_description += (
+        f'Lihat riwayat dividen {history_span or "lengkap"}, jadwal ex-date & pembayaran, serta pertumbuhan laba.'
     )
+
+    faq = []
+    if pays_now:
+        faq.append((
+            f'Berapa dividen yield {ticker}?',
+            f'Dividend yield {ticker} saat ini {dividend_yield}, dari dividen {last_div} per saham untuk tahun fiskal '
+            f'terakhir dan harga saham {fmt_idr(row.get("price"))}.',
+        ))
+    if latest:
+        upcoming = pd.notna(latest_ex) and latest_ex >= today
+        when = 'Jadwal dividen terdekat' if upcoming else 'Dividen terakhir'
+        answer = f'{when} {ticker} sebesar {latest["amount"]} per saham dengan ex-date {latest["ex_date"]}'
+        if latest['payment_date'] != '-':
+            answer += f' dan tanggal pembayaran {latest["payment_date"]}'
+        faq.append((f'Kapan jadwal dividen {ticker}?', answer + '.'))
+    if yearly:
+        top = yearly[0]
+        faq.append((
+            f'Berapa total dividen {ticker} tahun {top["year"]}?',
+            f'Total dividen {ticker} untuk tahun fiskal {top["year"]} adalah {top["total"]} per saham, '
+            f'dibagikan {top["count"]} kali.',
+        ))
     json_ld = {
         '@context': 'https://schema.org',
         '@graph': [
@@ -334,6 +379,13 @@ def build_stock_context(symbol):
                     {'@type': 'ListItem', 'position': 3, 'name': ticker, 'item': canonical},
                 ],
             },
+            *([{
+                '@type': 'FAQPage',
+                'mainEntity': [
+                    {'@type': 'Question', 'name': q, 'acceptedAnswer': {'@type': 'Answer', 'text': a}}
+                    for q, a in faq
+                ],
+            }] if faq else []),
         ],
     }
 
@@ -347,6 +399,8 @@ def build_stock_context(symbol):
         'stats': stats,
         'recent_dividends': recent,
         'yearly_dividends': yearly,
+        'history_span': history_span,
+        'faq': faq,
         'description': _text(profile.get('description')),
         'sector': sector,
         'peers': _peers(table, symbol, sector),
