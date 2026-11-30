@@ -247,6 +247,12 @@ def load_idx_universe() -> pd.DataFrame:
     return filter_universe(fetch_profiles(symbols))
 
 
+def load_profile(symbol: str) -> pd.Series | None:
+    """One company's FMP profile, or None when it is not an actively traded operating company."""
+    profiles = filter_universe(fetch_profiles([symbol]))
+    return profiles.loc[symbol] if symbol in profiles.index else None
+
+
 def select_universe(universe: pd.DataFrame, min_market_cap: float, max_companies: int) -> pd.DataFrame:
     """The largest ``max_companies`` with a market cap of at least ``min_market_cap`` trillion IDR."""
     market_cap_floor = min_market_cap * 1_000_000_000_000

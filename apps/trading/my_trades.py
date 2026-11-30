@@ -234,7 +234,9 @@ def render_card(tool: str, signal: pd.Series) -> None:
                          icon=':material/arrow_forward:'):
                 st.switch_page(page)
             if st.button('See evidence', key=f'evidence_{tool}_{symbol}', icon=':material/query_stats:'):
-                st.switch_page(page, query_params={'view': ui.VIEW_EVIDENCE, 'stock': symbol})
+                # Value Play shows evidence as a dialog on its Today view, opened by ?stock=.
+                params = {'stock': symbol} if tool == 'long_term' else {'view': ui.VIEW_EVIDENCE, 'stock': symbol}
+                st.switch_page(page, query_params=params)
 
 
 def tool_header(tool: str, data: dict | None, count: int) -> None:

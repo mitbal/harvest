@@ -1,4 +1,4 @@
-"""Today, Evidence and Lab views of the Long Term page, per access tier."""
+"""Today and Lab views of the Long Term page and its evidence dialog, per access tier."""
 import html
 import re
 from pathlib import Path
@@ -96,6 +96,8 @@ def run_page(monkeypatch):
             patch.object(premium, "get_connection", return_value=client),
             patch("streamlit.connection", return_value=client),
             patch.object(pos, "load_idx_universe", side_effect=_profiles),
+            patch.object(hd, "get_company_profile",
+                         side_effect=lambda symbols, *a, **k: _profiles().loc[lambda f: f.index.isin(symbols)]),
             patch.object(pos, "load_statements", side_effect=_statements),
             patch.object(hd, "get_daily_stock_price", side_effect=_prices),
             patch.object(hd, "get_financial_data", side_effect=lambda *a, **k: make_financials()),
@@ -181,18 +183,19 @@ def test_today_before_the_first_scan(run_page):
     assert "Candidates have not been published yet" in _texts(app)
 
 
-def test_see_evidence_opens_the_company(run_page):
+def test_see_evidence_opens_the_dialog(run_page):
     app = run_page("premium")
     key = _evidence_buttons(app)[0]
     app.button(key=key).click().run()
 
     assert not app.exception
-    assert app.selectbox(key="stock").value == key.removeprefix("evidence_")
+    assert app.session_state["view"] == "Today"
     assert "P/E vs median" in [m.label for m in app.metric]
+    assert "in the latest screen" in _texts(app)
 
 
 def test_evidence_values_banks_on_book_value(run_page):
-    app = run_page("premium", view="Evidence", stock="BBRI.JK")
+    app = run_page("premium", stock="BBRI.JK")
 
     assert not app.exception
     labels = [m.label for m in app.metric]
@@ -202,13 +205,21 @@ def test_evidence_values_banks_on_book_value(run_page):
     assert "in the latest screen" in text
 
 
+def test_old_evidence_links_open_the_dialog_on_today(run_page):
+    app = run_page("premium", view="Evidence", stock="TLKM.JK")
+
+    assert not app.exception
+    assert app.session_state["view"] == "Today"
+    assert "P/E vs median" in [m.label for m in app.metric]
+
+
 @pytest.mark.parametrize("tier", ["free", "logged_out"])
 def test_evidence_free_only_for_the_sample(run_page, tier):
-    sample = run_page(tier, view="Evidence")
+    sample = run_page(tier, stock="BBRI.JK")
     assert not sample.exception
     assert "P/E vs median" in [m.label for m in sample.metric]
 
-    other = run_page(tier, view="Evidence", stock="TLKM.JK")
+    other = run_page(tier, stock="TLKM.JK")
     assert "Supporter access" in _texts(other) and "P/E vs median" not in [m.label for m in other.metric]
 
 

@@ -15,7 +15,7 @@ from harvest.premium import current_email, get_connection, has_access, require_p
 
 
 VIEW_TODAY, VIEW_EVIDENCE, VIEW_LAB = ui.VIEW_TODAY, ui.VIEW_EVIDENCE, ui.VIEW_LAB
-# The one stock whose evidence is open to everyone.
+# The one stock whose research dialog is open to everyone.
 FREE_EVIDENCE_TICKER = "BBRI.JK"
 CACHE_TTL = 6 * 60 * 60
 SCAN_SCHEMA_VERSION = pos.SCAN_SCHEMA_VERSION
@@ -31,12 +31,14 @@ ui.hero(
     "Profitable IDX businesses whose earnings and revenue multiples are below "
     "their own history while revenue and earnings continue to grow.", "trending_up",
 )
-# Initial values go through session state rather than `default`, because buttons below
-# also set them; a ?view= or ?stock= in the URL still wins.
+# Evidence is a dialog on Today's cards, not a view; older links with ?view=Evidence land on Today,
+# where their ?stock= opens the dialog.
+if st.query_params.get("view") == VIEW_EVIDENCE:
+    st.query_params["view"] = VIEW_TODAY
 if "view" not in st.session_state:
-    st.session_state["view"] = VIEW_EVIDENCE if "stock" in st.query_params else VIEW_TODAY
+    st.session_state["view"] = VIEW_TODAY
 view = st.segmented_control(
-    "View", [VIEW_TODAY, VIEW_EVIDENCE, VIEW_LAB],
+    "View", [VIEW_TODAY, VIEW_LAB],
     required=True, key="view", bind="query-params", label_visibility="collapsed",
 )
 
@@ -89,6 +91,11 @@ def load_stock_detail(
 ):
     del schema_version  # Included in the cache key to invalidate older detail schemas.
     return pos.analyze_stock(symbol, dict(profile_values), history_years, include_history=True)
+
+
+@st.cache_data(ttl=CACHE_TTL, max_entries=64, show_spinner=False)
+def load_profile(symbol: str) -> pd.Series | None:
+    return pos.load_profile(symbol)
 
 
 @st.cache_data(ttl=10 * 60, show_spinner=False)
@@ -180,7 +187,7 @@ def render_detail(symbol: str, profile_row: pd.Series, history_years: int, score
     detail_row = detail["row"]
     if not pos.detail_is_current(detail_row):
         load_stock_detail.clear()
-        st.warning("The cached company detail is outdated. Select the company again to refresh it.")
+        st.warning("The cached company detail is outdated. Open it again to refresh it.")
         return
 
     bank = detail_row.get("Value Basis") == "P/B"
@@ -426,8 +433,8 @@ def render_candidate_card(signal: pd.Series, can_track: bool) -> None:
                     st.login("google")
                 else:
                     track_dialog(signal)
-            st.button("See evidence", key=f"evidence_{signal['symbol']}", icon=":material/query_stats:",
-                      on_click=ui.open_view, args=(VIEW_EVIDENCE, signal["symbol"]))
+            if st.button("See evidence", key=f"evidence_{signal['symbol']}", icon=":material/query_stats:"):
+                evidence_dialog(signal["symbol"])
 
 
 def backtest_line(record: dict) -> str | None:
@@ -533,6 +540,11 @@ def render_today(access: bool) -> None:
         others = [s for s in candidates_table(signals)["Symbol"] if s != first["symbol"]]
         if others:
             ui.unlock_prompt(others, noun="candidate")
+        if first["symbol"] != FREE_EVIDENCE_TICKER and st.button(
+            f"See the evidence for {ui.short(FREE_EVIDENCE_TICKER)}, free", key="free_evidence",
+            icon=":material/query_stats:",
+        ):
+            evidence_dialog(FREE_EVIDENCE_TICKER)
     else:
         table = candidates_table(signals)
         ui.section("Candidates", len(table), "Filter the table, then select a row to open its card")
@@ -580,32 +592,30 @@ def render_today(access: bool) -> None:
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# EVIDENCE
+# EVIDENCE DIALOG
 # ═══════════════════════════════════════════════════════════════════════════════
 
-def render_evidence(access: bool) -> None:
-    try:
-        universe = load_idx_universe()
-    except Exception:
-        logger.exception("Could not load the IDX universe")
-        universe = pd.DataFrame()
-    if universe.empty:
-        st.warning("The company list is unavailable right now. Please try again in a few minutes.")
-        return
-    options = sorted(universe.index)
-    default = FREE_EVIDENCE_TICKER if FREE_EVIDENCE_TICKER in options else options[0]
-    if st.session_state.get("stock") not in options:
-        st.session_state["stock"] = default
-    # No format_func: the bound URL parameter is the displayed value, and links use the full symbol.
-    stock = st.selectbox("Company", options, key="stock", bind="query-params")
-    if not access and stock != FREE_EVIDENCE_TICKER:
-        require_premium(f"Open the evidence for {ui.short(stock)}",
+@st.dialog("Evidence", width="large")
+def evidence_dialog(symbol: str) -> None:
+    """Valuation history, growth and checklist for one company, opened from its candidate card."""
+    if not has_access() and symbol != FREE_EVIDENCE_TICKER:
+        require_premium(f"Open the evidence for {ui.short(symbol)}",
                         f"The evidence for {ui.short(FREE_EVIDENCE_TICKER)} is free to explore. "
                         "Supporters can open any company.")
+    try:
+        profile = load_profile(symbol)
+    except Exception:
+        logger.exception("Could not load the profile of %s", symbol)
+        profile = None
+    if profile is None:
+        st.warning(f"{ui.short(symbol)} is not an actively traded IDX company right now, or its profile is "
+                   "unavailable. Please try again in a few minutes.")
+        return
 
     published = load_published()
     signals = published["signals"] if published else pd.DataFrame()
-    match = signals[signals["symbol"] == stock] if not signals.empty else signals
+    match = signals[signals["symbol"] == symbol] if not signals.empty else signals
+    st.markdown(f"**{ui.short(symbol)}** · {profile.get('companyName') or ''}")
     score = None
     if not match.empty:
         detail = match.iloc[0]["detail"]
@@ -617,15 +627,21 @@ def render_evidence(access: bool) -> None:
                            "plain", "info"))
     history_years = int(((published or {}).get("setups", {}).get("global") or {}).get("params", {}).get(
         "history_years", pos.DEFAULT_FILTERS["history_years"]))
-    render_detail(stock, universe.loc[stock], history_years, score)
+    render_detail(symbol, profile, history_years, score)
+
+
+def open_linked_evidence() -> None:
+    """Open the dialog for a ?stock= link once, then drop it so later reruns stay on the page."""
+    symbol = st.query_params.get("stock")
+    if symbol:
+        del st.query_params["stock"]
+        evidence_dialog(symbol)
 
 
 access = has_access()
 if view == VIEW_TODAY:
     render_today(access)
-    st.stop()
-if view == VIEW_EVIDENCE:
-    render_evidence(access)
+    open_linked_evidence()
     st.stop()
 
 # ═══════════════════════════════════════════════════════════════════════════════

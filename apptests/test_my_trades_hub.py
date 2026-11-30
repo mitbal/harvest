@@ -174,3 +174,14 @@ def test_see_evidence_opens_the_tool_on_that_stock(run_page):
 
     switch.assert_called_once_with("apps/trading/swing_trading.py",
                                    query_params={"view": "Evidence", "stock": "BMRI.JK"})
+
+
+def test_value_play_evidence_opens_its_dialog(run_page):
+    app = run_page()
+    button = next(b for b in app.button if b.key.startswith("evidence_long_term_"))
+
+    with patch("streamlit.switch_page") as switch:
+        button.click().run()
+
+    switch.assert_called_once_with("apps/trading/backtester.py",
+                                   query_params={"stock": button.key.removeprefix("evidence_long_term_")})
