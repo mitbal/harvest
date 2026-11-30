@@ -1,4 +1,6 @@
 """Tests for the Long Term engine in harvest/position.py."""
+import threading
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -243,6 +245,27 @@ def test_prepare_statements_tolerates_missing_statements():
 
     assert frame.empty
     assert {"totalDebt", "operatingCashFlow", "weightedAverageShsOut"} <= set(frame.columns)
+
+
+def test_analyze_stock_fetches_its_five_inputs_at_once(monkeypatch):
+    # Every fetch waits for all five to have started, so a sequential fetch breaks the barrier.
+    barrier = threading.Barrier(5, timeout=5)
+    income, balance, cash = make_statements(ocf=200.0)
+    frames = {"income-statement": income, "balance-sheet-statement": balance, "cash-flow-statement": cash}
+
+    def waiting(value):
+        def fetch(*args, **kwargs):
+            barrier.wait()
+            return value(*args, **kwargs)
+        return fetch
+
+    monkeypatch.setattr(hd, "get_daily_stock_price", waiting(lambda *a, **k: make_prices()))
+    monkeypatch.setattr(hd, "get_financial_data", waiting(lambda *a, **k: make_financials()))
+    monkeypatch.setattr(hd, "get_fmp_statement", waiting(lambda symbol, statement: frames[statement]))
+
+    row = pos.analyze_stock("TEST.JK", PROFILE, 5)
+    assert row["Symbol"] == "TEST.JK"
+    assert np.isfinite(row["ROE"])
 
 
 def test_load_statements_reads_the_three_fmp_statements(monkeypatch):

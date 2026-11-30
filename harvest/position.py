@@ -365,11 +365,12 @@ def summarize_ratio(history: pd.DataFrame, history_years: int) -> dict:
 # ── Balance sheet and cash flow ─────────────────────────────────────────── #
 
 def load_statements(symbol: str) -> pd.DataFrame:
-    """Quarterly FMP fields for the quality checks and P/B; raises when FMP fails."""
-    frames = [
-        hd.get_fmp_statement(symbol, statement)
-        for statement in STATEMENT_FIELDS
-    ]
+    """Quarterly FMP fields for the quality checks and P/B; raises when FMP fails.
+
+    The three statements are requested at once; the shared FMP rate limiter still spaces them.
+    """
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(STATEMENT_FIELDS)) as executor:
+        frames = list(executor.map(lambda statement: hd.get_fmp_statement(symbol, statement), STATEMENT_FIELDS))
     return prepare_statements(*frames)
 
 
@@ -657,13 +658,18 @@ def analyze_stock(
 ):
     """``analyze_frames`` on FMP prices and statements and Daguerreo income; None when it fails.
 
-    A failed statements request leaves the quality data missing (and skips banks).
+    A failed statements request leaves the quality data missing (and skips banks). Prices, income
+    and statements are fetched at the same time, so a company costs its slowest request, not their sum.
     """
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
+        prices_future = executor.submit(hd.get_daily_stock_price, symbol, start_from=price_start(history_years))
+        financials_future = executor.submit(hd.get_financial_data, symbol, period="quarter", source="dag")
+        statements_future = executor.submit(load_statements, symbol)
     try:
-        prices = hd.get_daily_stock_price(symbol, start_from=price_start(history_years))
-        financials = hd.get_financial_data(symbol, period="quarter", source="dag")
+        prices = prices_future.result()
+        financials = financials_future.result()
         try:
-            statements = load_statements(symbol)
+            statements = statements_future.result()
         except Exception:
             statements = None
         return analyze_frames(
