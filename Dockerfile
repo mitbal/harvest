@@ -29,6 +29,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # settled near 1.5 GB (glibc: ~0.8 GB). Two arenas, a 1 s dirty decay and no muzzy stage hand pages back fast.
 ENV LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libjemalloc.so.2
 ENV MALLOC_CONF=background_thread:true,narenas:2,dirty_decay_ms:1000,muzzy_decay_ms:0
+# PyArrow otherwise brings its own mimalloc pool, which MALLOC_CONF does not reach and which kept the RSS from each
+# Heatmap parquet read. The system pool goes through malloc, so Arrow buffers land in the capped jemalloc above.
+ENV ARROW_DEFAULT_MEMORY_POOL=system
 
 WORKDIR /app
 

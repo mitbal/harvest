@@ -22,8 +22,8 @@ from collections import namedtuple
 THREAD_NAME = 'memwatch'
 MB = 1024 * 1024
 FIELD_ORDER = ('rss_mb', 'cgroup_mb', 'anon_mb', 'file_mb', 'shmem_mb', 'kernel_mb', 'cache_data_mb',
-               'top_caches', 'sessions', 'active_sessions', 'threads', 'py_blocks', 'arrow_mb', 'arrow_pool',
-               'uptime_min')
+               'top_caches', 'sessions', 'active_sessions', 'threads', 'py_blocks', 'arrow_mb', 'arrow_peak_mb',
+               'arrow_pool', 'uptime_min')
 _SELF = str(Path(__file__).resolve())
 _REPO_ROOT = str(Path(_SELF).parent.parent) + os.sep
 
@@ -120,7 +120,13 @@ def _arrow():
     pa = sys.modules.get('pyarrow')
     if pa is None:
         return {}
-    return {'arrow_mb': pa.total_allocated_bytes() / MB, 'arrow_pool': pa.default_memory_pool().backend_name}
+    pool = pa.default_memory_pool()
+    fields = {'arrow_mb': pa.total_allocated_bytes() / MB, 'arrow_pool': pool.backend_name}
+    # The pool's high-water mark: a big transient read shows here even after its buffers are freed.
+    peak = pool.max_memory()
+    if peak is not None:
+        fields['arrow_peak_mb'] = peak / MB
+    return fields
 
 
 COLLECTORS = (_process, read_cgroup, _cache_data, _sessions, _arrow)
