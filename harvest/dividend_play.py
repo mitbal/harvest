@@ -184,6 +184,10 @@ def _simulate(
     session, so the exit path, take-profit, stop-loss and ``max_drawdown`` are
     all measured from the average cost after the window closes; drawdown during
     the accumulation phase is not included.
+
+    One position at a time: a window that opens while the previous trade is
+    still held starts the session after that trade is sold, and an ex-date
+    whose window closes before then gets no trade.
     """
     dates, close = data.dates, data.close
     averaging = entry_rule == ENTRY_AVERAGE
@@ -197,13 +201,15 @@ def _simulate(
     start_offset = np.timedelta64(int(entry_start_days), 'D')
     end_offset = np.timedelta64(int(entry_end_days), 'D')
     hold_offset = np.timedelta64(int(hold_after_days), 'D')
+    paid_to_date = np.concatenate(([0.0], np.cumsum(data.dividends)))
     trades = []
+    free_idx = 0  # First session a new position can be bought.
 
     for ex_date, dividend in zip(data.ex_dates, data.dividends):
         window_start = ex_date - start_offset
         if window_start < first_date:
             continue
-        i0 = int(np.searchsorted(dates, window_start, 'left'))
+        i0 = max(int(np.searchsorted(dates, window_start, 'left')), free_idx)
         i1 = int(np.searchsorted(dates, ex_date - end_offset, 'right')) - 1
         if i1 < i0:
             continue
@@ -236,7 +242,10 @@ def _simulate(
         else:
             entry_price = close[entry_idx]
         path = close[entry_idx + 1:planned_idx + 1]
-        earned = np.where(dates[entry_idx + 1:planned_idx + 1] >= ex_date, dividend, 0.0)
+        # Every dividend whose ex-date falls after the entry close, not only this one:
+        # a long window on a frequent payer can hold through an earlier interim.
+        paid_before = paid_to_date[np.searchsorted(data.ex_dates, dates[entry_idx], 'right')]
+        earned = paid_to_date[np.searchsorted(data.ex_dates, dates[entry_idx + 1:planned_idx + 1], 'right')] - paid_before
         path_returns = (path + earned) / entry_price - 1
 
         exit_offset = len(path) - 1
@@ -252,8 +261,9 @@ def _simulate(
 
         exit_idx = entry_idx + 1 + exit_offset
         exit_price = close[exit_idx]
-        collected = bool(dates[exit_idx] >= ex_date)
-        received = dividend * div_keep if collected else 0.0
+        collected = bool(earned[exit_offset] > 0)
+        received = float(earned[exit_offset]) * div_keep
+        free_idx = exit_idx + 1
         cost_basis = entry_price * buy_cost
         price_return = (exit_price * sell_keep / cost_basis - 1) * 100
         dividend_return = received / cost_basis * 100
@@ -295,11 +305,14 @@ def backtest_dividend_play(
     sell_fee_pct: float = 0.0,
     dividend_tax_pct: float = 0.0,
 ) -> pd.DataFrame:
-    """Simulate one trade per historical ex-date.
+    """Simulate at most one trade per historical ex-date, one position at a time.
 
     ``price_df`` may be a price frame (with ``div_df``) or a prepared
     :class:`PlayData`. Entry happens inside
-    ``[ex - entry_start_days, ex - entry_end_days]``:
+    ``[ex - entry_start_days, ex - entry_end_days]``, starting no earlier than
+    the session after the previous trade was sold; when the previous trade is
+    still held at the window's end (windows that overlap on a stock paying
+    several interims a year) the ex-date is skipped:
 
     - ``fixed``: buy at the first close of the window.
     - ``dip``: buy at the first close that is at least ``dip_pct`` percent below
@@ -317,6 +330,10 @@ def backtest_dividend_play(
     - ``cum``: sell at the last close before the ex-date (no dividend).
     - ``after``: hold through the ex-date, collect the dividend, and sell at the
       first close ``hold_after_days`` calendar days after the ex-date.
+
+    Every dividend whose ex-date falls after the entry close and on or before
+    the exit is received, including an earlier interim the trade holds
+    through; ``dividend`` is the target ex-date's amount.
 
     A positive ``take_profit_pct`` or ``stop_loss_pct`` closes the trade early
     when the gross return (including any dividend already earned) crosses it.

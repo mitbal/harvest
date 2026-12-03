@@ -141,6 +141,58 @@ def test_events_without_enough_history_are_skipped():
     assert trades.empty
 
 
+def _flat_prices(start, end, price=100.0):
+    dates = pd.bdate_range(start, end)
+    return pd.DataFrame({'date': dates, 'close': price})
+
+
+def test_overlapping_windows_hold_one_position_at_a_time():
+    # Quarterly payer: each window opens while the previous trade is still held to its ex-date.
+    ex_dates = ['2023-03-15', '2023-06-15', '2023-09-15', '2023-12-15']
+    divs = pd.DataFrame({'date': ex_dates, 'dividend': [2.0] * 4})
+
+    trades = dp.backtest_dividend_play(
+        _flat_prices('2022-01-01', '2024-03-31'), divs, entry_start_days=120, entry_end_days=100,
+        entry_rule=dp.ENTRY_FIXED, exit_rule=dp.EXIT_AFTER, hold_after_days=5,
+    )
+
+    # June and December windows close before the previous trade is sold, so they are skipped.
+    assert list(trades['ex_date']) == list(pd.to_datetime(['2023-03-15', '2023-09-15']))
+    assert (trades['entry_date'].iloc[1:].to_numpy() > trades['exit_date'].iloc[:-1].to_numpy()).all()
+
+
+def test_overlapping_window_starts_after_the_previous_exit():
+    ex_dates = ['2023-03-15', '2023-06-15']
+    divs = pd.DataFrame({'date': ex_dates, 'dividend': [2.0, 2.0]})
+
+    trades = dp.backtest_dividend_play(
+        _flat_prices('2022-01-01', '2023-12-31'), divs, entry_start_days=120, entry_end_days=30,
+        entry_rule=dp.ENTRY_FIXED, exit_rule=dp.EXIT_AFTER, hold_after_days=5,
+    )
+
+    assert len(trades) == 2
+    first_exit = trades['exit_date'].iloc[0]
+    assert trades['entry_date'].iloc[1] > first_exit
+    assert trades['entry_date'].iloc[1] < pd.Timestamp('2023-03-31')
+
+
+def test_trade_receives_an_earlier_interim_it_holds_through():
+    # No history for the March window, so the June trade alone holds through the March interim.
+    divs = pd.DataFrame({'date': ['2023-03-15', '2023-06-15'], 'dividend': [3.0, 5.0]})
+
+    trades = dp.backtest_dividend_play(
+        _flat_prices('2022-12-01', '2023-12-31'), divs, entry_start_days=180, entry_end_days=30,
+        entry_rule=dp.ENTRY_FIXED, exit_rule=dp.EXIT_CUM,
+    )
+
+    trade = trades.iloc[0]
+    assert len(trades) == 1
+    assert trade['ex_date'] == pd.Timestamp('2023-06-15')
+    assert trade['dividend'] == 5.0
+    assert trade['collected_dividend']
+    assert np.isclose(trade['dividend_return'], 3.0)
+
+
 def test_estimate_next_ex_dates_rolls_last_year_forward():
     divs = dp.prepare_dividends(pd.DataFrame({
         'date': ['2023-04-10', '2024-04-12', '2024-11-20'],
