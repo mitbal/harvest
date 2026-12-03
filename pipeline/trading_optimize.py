@@ -366,7 +366,9 @@ def swing(client, as_of=None, preset: str = SWING_PRESET) -> dict:
         # Across every family: the honest record of the search, published or not.
         forward = sw.walk_forward(trades, split, as_of)
         record = forward["record"]
-        families = sw.walk_forward_playbook(trades, combos, split, as_of)
+        # Every family's record, published or not, so a run can be reviewed later.
+        scored = sw.walk_forward_families(trades, combos, split, as_of)
+        families = sw.walk_forward_playbook(trades, combos, split, as_of, scored=scored)
         published, stock_setups = [], {}
         for rank, family in enumerate(families):
             published.append({
@@ -425,6 +427,7 @@ def swing(client, as_of=None, preset: str = SWING_PRESET) -> dict:
                 for setup in published if sw.is_global_scope(setup["scope"])
             ],
             "required_family_t_stat": round(sw.required_t_stat(len({c[0] for c in combos})), 2),
+            "families": [sw.family_summary(family, combos) for family in scored],
             "stock_setups": len(stock_setups),
             "required_stock_t_stat": round(sw.required_t_stat(len(combos)), 2),
             "portfolio": portfolio,

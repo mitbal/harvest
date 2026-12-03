@@ -519,6 +519,44 @@ def render_no_setup(search: dict | None) -> None:
     st.caption('Signals appear here automatically when a setup passes. The Lab has the full research.')
 
 
+def render_search_families(search: dict | None) -> None:
+    """Every strategy's walk-forward record from the last weekly search, published or not."""
+    stats = (search or {}).get('stats') or {}
+    families = stats.get('families')
+    if not families:
+        return  # Runs from before families were recorded.
+    published = sum(1 for family in families if family.get('passed'))
+    with st.expander(f"How each strategy did in the last weekly search ({published} of {len(families)} published)"):
+        st.caption(
+            f"Search of {ui.day(search['as_of'])}: each strategy walked forward on its own from "
+            f"{pd.Timestamp(stats['holdout_from']):%-d %b %Y}, re-picking its best setup every six months from the three years "
+            f"before. Publishing needs a t-stat of at least {stats.get('required_family_t_stat', sw.MIN_T_STAT):.2f}, "
+            f"a profit factor of {sw.MIN_PROFIT_FACTOR:g} and {sw.MIN_WALK_FORWARD_TRADES} trades. "
+            'A published strategy only makes plans on days its setup fires.'
+        )
+        table = pd.DataFrame([{
+            'Strategy': family['strategy_type'],
+            'Published': bool(family.get('passed')),
+            'Trades': family.get('trades'),
+            'Won': family.get('win_rate'),
+            'Average trade': family.get('avg_trade'),
+            'Profit factor': family.get('profit_factor'),
+            't-stat': family.get('t_stat'),
+            'Why not': ', '.join(family.get('failed_gates') or []),
+            'Current setup': family.get('final_setup') or '',
+        } for family in families])
+        table = table.sort_values(['Published', 't-stat'], ascending=False, na_position='last')
+        st.dataframe(
+            table, hide_index=True, width='stretch',
+            column_config={
+                'Won': st.column_config.NumberColumn('Won', format='%.0f%%'),
+                'Average trade': st.column_config.NumberColumn('Average trade', format='%+.2f%%', help='After costs'),
+                'Profit factor': st.column_config.NumberColumn('Profit factor', format='%.2f'),
+                't-stat': st.column_config.NumberColumn('t-stat', format='%.2f'),
+            },
+        )
+
+
 def render_today(access: bool) -> None:
     if 'swing_toast' in st.session_state:
         st.toast(st.session_state.pop('swing_toast'), icon=':material/bookmark_added:')
@@ -573,6 +611,7 @@ def render_today(access: bool) -> None:
         else:
             # Free visitors get the count in the header, never which stocks: the names are the signal.
             ui.locked_note('Supporters see which stocks are close to a setup.', 'watch')
+    render_search_families(published['search'])
     st.caption('Historical backtest with the same entries (next open or the limit), stops, exits and IDX costs. '
                'Not financial advice.')
 

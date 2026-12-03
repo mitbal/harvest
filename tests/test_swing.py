@@ -828,3 +828,31 @@ def test_walk_forward_playbook_keeps_every_family_that_passes():
     assert [sw.playbook_scope(rank) for rank in range(2)] == ["global", "global:2"]
     published = {"global:2": {"n": 2}, "BBRI.JK": {}, "global": {"n": 1}}
     assert [scope for scope, _ in sw.playbook(published)] == ["global", "global:2"]
+
+
+def test_walk_forward_families_keeps_failing_families_with_reasons():
+    combos = [("A", 1, 0, 0, 0, 2, 0, 0), ("B", 1, 0, 0, 0, 2, 0, 0), ("C", 1, 0, 0, 0, 2, 0, 0)]
+    trades = pd.concat([
+        _trades(0, "2016-01-01", "2025-12-31", 0.8, 11), _trades(1, "2016-01-01", "2025-12-31", 1.2, 12),
+        _trades(2, "2016-01-01", "2025-12-31", -0.5, 13),
+    ])
+
+    scored = sw.walk_forward_families(trades, combos, "2022-01-01", "2025-12-31")
+
+    assert [f["strategy_type"] for f in scored] == ["A", "B", "C"]  # search order, losers included
+    assert [f["passed"] for f in scored] == [True, True, False]
+    assert scored[0]["failed_gates"] == []
+    assert "no setup qualifies on the latest years" in scored[2]["failed_gates"]
+    assert [f["strategy_type"] for f in sw.walk_forward_playbook(trades, combos, None, None, scored=scored)] == ["B", "A"]
+
+
+def test_walk_forward_gate_failures_name_each_missed_gate():
+    record = {"trades": 10, "avg_trade": -0.1, "profit_factor": 0.9, "t_stat": 1.0}
+
+    assert sw.walk_forward_gate_failures(record, 2.5) == [
+        f"fewer than {sw.MIN_WALK_FORWARD_TRADES} trades", "average trade not positive",
+        f"profit factor below {sw.MIN_PROFIT_FACTOR:g}", "t-stat below 2.50",
+    ]
+    assert not sw.passes_walk_forward_gates(record)
+    nan_record = {"trades": 0, "avg_trade": float("nan"), "profit_factor": float("nan"), "t_stat": float("nan")}
+    assert len(sw.walk_forward_gate_failures(nan_record)) == 4

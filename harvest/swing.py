@@ -1558,14 +1558,23 @@ def walk_forward(
     }
 
 
+def walk_forward_gate_failures(record: dict, min_t_stat: float = MIN_T_STAT) -> list[str]:
+    """The publishing gates a walk-forward record misses, in plain words; empty when it passes."""
+    failures = []
+    if not record['trades'] >= MIN_WALK_FORWARD_TRADES:
+        failures.append(f"fewer than {MIN_WALK_FORWARD_TRADES} trades")
+    if not record['avg_trade'] > 0:
+        failures.append('average trade not positive')
+    if not record['profit_factor'] >= MIN_PROFIT_FACTOR:
+        failures.append(f"profit factor below {MIN_PROFIT_FACTOR:g}")
+    if not record['t_stat'] >= min_t_stat:
+        failures.append(f"t-stat below {min_t_stat:.2f}")
+    return failures
+
+
 def passes_walk_forward_gates(record: dict, min_t_stat: float = MIN_T_STAT) -> bool:
     """Absolute requirements on the walk-forward record before a setup is published."""
-    return bool(
-        record['trades'] >= MIN_WALK_FORWARD_TRADES
-        and record['avg_trade'] > 0
-        and record['profit_factor'] >= MIN_PROFIT_FACTOR
-        and record['t_stat'] >= min_t_stat
-    )
+    return not walk_forward_gate_failures(record, min_t_stat)
 
 
 # ── Playbook: one published setup per strategy family ───────────────────── #
@@ -1592,21 +1601,63 @@ def playbook(setups: dict[str, dict]) -> list[tuple[str, dict]]:
                   key=lambda item: order(item[0]))
 
 
-def walk_forward_playbook(trades: pd.DataFrame, combos: list[tuple], start, end) -> list[dict]:
-    """Walk-forward each strategy family on its own; the families that pass, best average trade first.
+def walk_forward_families(trades: pd.DataFrame, combos: list[tuple], start, end) -> list[dict]:
+    """Walk-forward each strategy family on its own, passing or not, in search order.
 
     Picking the families that pass out of several is itself a search, so the
-    t-stat bar is corrected for the number of families tried.
+    t-stat bar is corrected for the number of families tried. Each entry has
+    the walk-forward result plus ``passed`` and ``failed_gates`` (why it
+    didn't pass; no final combination counts as a failure too).
     """
     families = list(dict.fromkeys(combo[0] for combo in combos))
     min_t_stat = required_t_stat(len(families))
-    passing = []
+    scored = []
     for family in families:
         ids = [i for i, combo in enumerate(combos) if combo[0] == family]
         forward = walk_forward(trades[trades['combo'].isin(ids)], start, end)
-        if forward['final_combo'] is not None and passes_walk_forward_gates(forward['record'], min_t_stat):
-            passing.append({'strategy_type': family, **forward})
+        failures = walk_forward_gate_failures(forward['record'], min_t_stat)
+        if forward['final_combo'] is None:
+            failures.append('no setup qualifies on the latest years')
+        scored.append({'strategy_type': family, **forward, 'passed': not failures, 'failed_gates': failures})
+    return scored
+
+
+def walk_forward_playbook(
+    trades: pd.DataFrame,
+    combos: list[tuple],
+    start,
+    end,
+    scored: list[dict] | None = None,
+) -> list[dict]:
+    """The families that pass the walk-forward gates, best average trade first.
+
+    ``scored`` reuses :func:`walk_forward_families` output instead of recomputing it.
+    """
+    scored = walk_forward_families(trades, combos, start, end) if scored is None else scored
+    passing = [family for family in scored if family['passed']]
     return sorted(passing, key=lambda item: item['record']['avg_trade'], reverse=True)
+
+
+def family_summary(family: dict, combos: list[tuple]) -> dict:
+    """One family's walk-forward result as plain JSON-ready values, for the run record."""
+    def label(combo_id) -> str | None:
+        if combo_id is None or pd.isna(combo_id):
+            return None
+        combo = combos[int(combo_id)]
+        return f"{format_strategy_params(*combo[:5])}; {format_exit_rules(combo[0], *combo[5:8])}"
+
+    return {
+        'strategy_type': family['strategy_type'],
+        'passed': bool(family['passed']),
+        'failed_gates': list(family['failed_gates']),
+        **{key: family['record'][key] for key in ('trades', 'win_rate', 'avg_trade', 'profit_factor', 't_stat')},
+        'final_setup': label(family['final_combo']),
+        'folds': [
+            {'start': fold['start'], 'end': fold['end'], 'setup': label(fold['combo']),
+             'trades': fold['trades'], 'avg_trade': fold['avg_trade']}
+            for fold in family['folds']
+        ],
+    }
 
 
 # ── IDX trading rules for position sizing ────────────────────────────────── #

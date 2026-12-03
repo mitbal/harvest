@@ -603,6 +603,9 @@ def test_swing_optimize_publishes_every_family_that_passes():
     assert setups["global:2"]["params"]["strategy_type"] == sw.STRATEGY_REGIME_RSI
     assert setups["global"]["holdout"]["by_regime"]["bear"]["trades"] == 1
     assert [entry["scope"] for entry in stats["playbook"]] == ["global", "global:2"]
+    # Every family searched is recorded, published or not.
+    assert [entry["strategy_type"] for entry in stats["families"]] == [sw.STRATEGY_REGIME_RSI, sw.STRATEGY_PANIC_DIP]
+    assert {"passed", "failed_gates", "trades", "t_stat", "final_setup", "folds"} <= set(stats["families"][0])
 
 
 # ── Long Term ───────────────────────────────────────────────────────────── #
