@@ -74,7 +74,10 @@ def dividend_play_signal(
     """The stored signal for one stock, or None when it is neither actionable, waiting nor opening soon.
 
     A waiting signal is inside its entry window with the dip rule not yet met; like an
-    opening-soon one it carries no entry, stop or target price.
+    opening-soon one it carries no entry, stop or target price. An averaging setup is
+    actionable every session of its window: each card is one equal slice bought at the next
+    open, ``entry_price`` is today's close for reference, and it has no stop or target price
+    because those apply to the average cost once the window closes.
     """
     event = dp.next_play_event(divs, setup, as_of)
     if event is None:
@@ -94,8 +97,9 @@ def dividend_play_signal(
         if setup["entry_rule"] == dp.ENTRY_DIP and np.isfinite(status["sma"]):
             # The dip rule buys at or below this level; today's close is already under it.
             entry_price = status["sma"] * (1 - setup["dip_pct"] / 100)
+    averaging = setup["entry_rule"] == dp.ENTRY_AVERAGE
     stop_price = target_price = None
-    if entry_price is not None:
+    if entry_price is not None and not averaging:
         if setup["stop_loss_pct"] > 0:
             stop_price = entry_price * (1 - setup["stop_loss_pct"] / 100)
         if setup["take_profit_pct"] > 0:
@@ -121,6 +125,7 @@ def dividend_play_signal(
         "window_start": status["window_start"].date().isoformat(),
         "window_end": status["window_end"].date().isoformat(),
         "days_to_window": status["days_to_window"],
+        "entry_rule": setup["entry_rule"],
         "dip": {
             "rule": setup["entry_rule"] == dp.ENTRY_DIP,
             "ma_days": setup["dip_ma_days"],

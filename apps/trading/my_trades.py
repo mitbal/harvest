@@ -178,7 +178,7 @@ def _dividend_parts(signal: pd.Series) -> list[str]:
     parts = [
         ui.card_head(signal['symbol'], detail.get('company'), _avg_badge(holdout), icon_name='payments'),
         ui.cells([
-            ('Entry at or below', ui.esc(ui.idr(ui.tick_floor(signal['entry_price']))), 'limit price'),
+            ui.dividend_entry_tile(signal),
             ('Cum date', ui.esc(ui.day(signal['key_date'], estimated)), 'estimated' if estimated else 'announced'),
             ('Sell by', ui.esc(ui.day(signal['exit_by'], estimated)), 'at the latest'),
         ]),

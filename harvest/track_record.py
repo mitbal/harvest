@@ -9,6 +9,9 @@ card told the reader:
   stock stays in its buy zone; when the streak ends unfilled it counts as ``not_filled``. A filled
   trade is sold at the close of its sell-by date (or earlier on the setup's take profit or stop
   loss), and a dividend whose ex-date falls inside the holding period is received after tax.
+  An averaging setup's cards instead buy an equal money slice at the open after each card of the
+  streak; the cost is the harmonic mean of those fills, and the hold, take profit and stop loss
+  start after the last slice, as in the backtest. While the window is open the trade is ``open``.
 - Swing: buy at the next open, stop and target as percentages of the fill, sell at the close
   after the maximum hold, with the backtest's fill rules (``swing.simulate_trades``), fees and
   tick slippage. The strategy's own early exit is not on the card, so it is not used. A
@@ -75,12 +78,20 @@ def _expected(detail: dict | None) -> float | None:
 
 # ── Dividend Play ─────────────────────────────────────────────────────────── #
 
-def _dividend_trade(symbol, first, signal, fill_date, fill, bars, dividends, costs, benchmark, signals_seen) -> dict:
+def _dividend_trade(symbol, first, signal, fill_date, fill, bars, dividends, costs, benchmark, signals_seen,
+                    entry_date=None, accumulating=False, extra=None) -> dict:
+    """One filled trade; the hold starts after ``fill_date`` (the last slice when averaging in).
+
+    ``accumulating`` marks an averaging position still buying slices: it is open, marked to the
+    latest close, and its take profit and stop loss wait until the window closes.
+    """
     detail = signal.detail or {}
     params = detail.get('params') or {}
     exit_by = _ts(signal.exit_by)
     closes = bars['close']
     path = closes[(closes.index > fill_date) & (closes.index <= exit_by)]
+    if accumulating:
+        path = closes[closes.index > fill_date]
     divs = dividends if dividends is not None else pd.DataFrame(columns=['date', 'dividend'])
     divs = divs[pd.to_datetime(divs['date']) > fill_date]
     earned = np.zeros(len(path))
@@ -88,7 +99,7 @@ def _dividend_trade(symbol, first, signal, fill_date, fill, bars, dividends, cos
         earned += np.where(path.index >= ex_date, float(amount), 0.0)
 
     exit_i, reason = len(path) - 1, REASON_SELL_BY
-    if len(path):
+    if len(path) and not accumulating:
         path_returns = (path.to_numpy() + earned) / fill - 1
         take_profit, stop_loss = float(params.get('take_profit_pct') or 0), float(params.get('stop_loss_pct') or 0)
         if take_profit > 0:
@@ -100,26 +111,54 @@ def _dividend_trade(symbol, first, signal, fill_date, fill, bars, dividends, cos
             if len(hits) and (hits[0] < exit_i or (hits[0] == exit_i and reason != 'Take profit')):
                 exit_i, reason = int(hits[0]), 'Stop loss'
     # Sold on the sell-by date once prices reach it; otherwise still held.
-    closed = reason != REASON_SELL_BY or (len(path) and closes.index[-1] >= exit_by)
+    closed = not accumulating and (reason != REASON_SELL_BY or bool(len(path) and closes.index[-1] >= exit_by))
     if len(path):
         mark_date, mark_price, dividend = path.index[exit_i], float(path.iloc[exit_i]), float(earned[exit_i])
     else:
         mark_date, mark_price, dividend = fill_date, float(closes.loc[fill_date]), 0.0
     cost_basis = fill * (1 + costs['buy_fee_pct'] / 100)
     proceeds = mark_price * (1 - costs['sell_fee_pct'] / 100) + dividend * (1 - costs['dividend_tax_pct'] / 100)
+    entry_date = fill_date if entry_date is None else entry_date
     return _outcome(
         'dividend_play', symbol, first.as_of, 'closed' if closed else 'open',
-        entry_date=fill_date, entry_price=float(fill),
+        entry_date=entry_date, entry_price=float(fill),
         exit_date=mark_date if closed else None, exit_price=mark_price if closed else None,
         exit_reason=reason if closed else None,
         return_pct=float((proceeds / cost_basis - 1) * 100),
-        benchmark_pct=benchmark_return(benchmark, fill_date, mark_date),
+        benchmark_pct=benchmark_return(benchmark, entry_date, mark_date),
         detail={
             'limit': float(sw.round_to_tick(signal.entry_price, 'down')), 'sell_by': _day(exit_by),
             'dividend': dividend or None, 'cards': signals_seen, 'setup': detail.get('setup'),
             'expected': _expected(detail), 'marked_at': None if closed else _day(mark_date),
             'last_close': None if closed else mark_price,
+            **(extra or {}),
         },
+    )
+
+
+def _is_averaging(signal) -> bool:
+    return ((signal.detail or {}).get('params') or {}).get('entry_rule') == dp.ENTRY_AVERAGE
+
+
+def _averaging_trade(symbol, streak, bars, dividends, costs, benchmark, complete) -> dict | None:
+    """An averaging position: an equal money slice at the open after each card, held as one trade.
+
+    The cost is the harmonic mean of the fills, as in the backtest; the hold, take profit and
+    stop loss start after the last slice. ``complete`` is False while the window is still open.
+    """
+    fills = []
+    for card in streak:
+        later = bars.index[bars.index > _ts(card.as_of)]
+        if len(later):
+            fills.append((later[0], float(bars.at[later[0], 'open'])))
+    if not fills:
+        return None
+    prices = np.array([price for _, price in fills])
+    average = float(len(prices) / np.sum(1.0 / prices))
+    return _dividend_trade(
+        symbol, streak[0], streak[-1], fills[-1][0], average, bars, dividends, costs, benchmark, len(streak),
+        entry_date=fills[0][0], accumulating=not complete or len(fills) < len(streak),
+        extra={'limit': None, 'slices': len(fills), 'last_slice': _day(fills[-1][0])},
     )
 
 
@@ -152,6 +191,20 @@ def dividend_play_outcomes(
             if held_until is not None and as_of < held_until:
                 continue
             streak.append(signal)
+            following = rows[k + 1] if k + 1 < len(rows) else None
+            continues = following is not None and next_scan.get(as_of) == _ts(following.as_of)
+            if _is_averaging(streak[0]):
+                if continues:
+                    continue  # Still inside the window: one more slice tomorrow.
+                trade = _averaging_trade(symbol, streak, frame, dividends.get(symbol), costs, benchmark,
+                                         complete=as_of in next_scan)
+                if trade is None:
+                    break  # Published after the latest close; nothing bought yet.
+                outcomes.append(trade)
+                if trade['status'] == 'open':
+                    break
+                held_until, streak = _ts(trade['exit_date']), []
+                continue
             later = frame.index[frame.index > as_of]
             if not len(later):
                 break  # Published after the latest close; nothing to check yet.
@@ -166,8 +219,6 @@ def dividend_play_outcomes(
                     break
                 held_until, streak = _ts(trade['exit_date']), []
                 continue
-            following = rows[k + 1] if k + 1 < len(rows) else None
-            continues = following is not None and next_scan.get(as_of) == _ts(following.as_of)
             if not continues and as_of in next_scan:
                 outcomes.append(_outcome(
                     'dividend_play', symbol, streak[0].as_of, 'not_filled',

@@ -560,7 +560,7 @@ def render_signal_card(signal: pd.Series, can_track: bool = False) -> None:
         ui.card_head(signal['symbol'], detail.get('company'), badge, icon_name='payments'),
         f'<div class="hv-chips">{"".join(chips)}</div>',
         ui.cells([
-            ('Entry at or below', ui.esc(ui.idr(ui.tick_floor(signal['entry_price']))), 'limit price'),
+            ui.dividend_entry_tile(signal),
             ('Cum date', ui.esc(ui.day(signal['key_date'], estimated)), 'buy by its close'),
             ('Sell by', ui.esc(ui.day(signal['exit_by'], estimated)), 'at the latest'),
         ]),

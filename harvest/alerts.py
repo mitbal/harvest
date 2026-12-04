@@ -64,10 +64,16 @@ def signal_message(signal: dict) -> str:
     detail = signal.get('detail') or {}
     estimated = bool(signal.get('key_date_estimated'))
     holdout = detail.get('holdout') or {}
+    if detail.get('entry_rule') == 'average':
+        window_end = detail.get('window_end')
+        entry = (f"Buy an equal slice at every open"
+                 + (f" until {_day(window_end)}" if window_end else " while the window is open")
+                 + f" (last close Rp {signal['entry_price']:,.0f})")
+    else:
+        entry = f"Entry at or below Rp {signal['entry_price']:,.0f}"
     lines = [
         f"Dividend Play: the entry window for {_short(signal['symbol'])} is open.",
-        f"Entry at or below Rp {signal['entry_price']:,.0f}, sell by {_day(signal['exit_by'], estimated)}, "
-        f"cum date {_day(signal['key_date'], estimated)}.",
+        f"{entry}, sell by {_day(signal['exit_by'], estimated)}, cum date {_day(signal['key_date'], estimated)}.",
     ]
     if holdout.get('trades'):
         lines.append(f"Holdout record: {holdout.get('wins')} of {holdout['trades']} trades won.")

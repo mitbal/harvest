@@ -26,7 +26,9 @@ METHOD = {
         'session after it was published. If that day\'s low reaches the limit, the trade fills at the open or '
         'the limit, whichever is lower. Otherwise the next day\'s card is tried while the stock stays in its buy '
         'zone; a streak that ends unfilled counts as "not filled". A filled trade is sold at the close on its '
-        'sell-by date, or earlier on the setup\'s take profit or stop loss. Results are after a 0.15% buy fee, '
+        'sell-by date, or earlier on the setup\'s take profit or stop loss. A card whose setup averages in '
+        'instead buys an equal amount at the open after every card in its window, and the hold starts after '
+        'the last of those buys, measured from their average cost. Results are after a 0.15% buy fee, '
         '0.25% sell fee and tax, and 10% tax on a dividend received while holding.'
     ),
     'swing': (

@@ -39,6 +39,20 @@ def tick_floor(price: float) -> float:
     return float(np.floor(price / tick) * tick)
 
 
+def averaging(signal) -> bool:
+    """A Dividend Play card whose setup buys an equal slice every session of the window."""
+    return (signal['detail'] or {}).get('entry_rule') == 'average'
+
+
+def dividend_entry_tile(signal) -> tuple:
+    """The first plan tile of a Dividend Play card: a limit price, or today's slice when averaging in."""
+    if averaging(signal):
+        sessions = ((signal['detail'] or {}).get('window') or {}).get('of')
+        share = f'1/{sessions} of the position' if sessions else 'an equal amount'
+        return ('Buy a slice', esc(idr(signal['entry_price'])), f'at the next open, {share}')
+    return ('Entry at or below', esc(idr(tick_floor(signal['entry_price']))), 'limit price')
+
+
 def next_session(value) -> datetime.date:
     """The first IDX trading day after ``value``."""
     start = pd.Timestamp(value) + pd.Timedelta(days=1)
