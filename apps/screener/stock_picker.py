@@ -1129,6 +1129,27 @@ def cached_calc_fin_stats(stock_name, data_version, _fin, target_currency):
     del stock_name, data_version
     return hd.calc_fin_stats(_fin, target_currency=target_currency)
 
+VALUATION_MAX_LOOKBACK_YEARS = 15
+
+
+def _valuation_max_lookback_years(stock_name, cp_df, price_df, today=None):
+    """Longest multiples look-back, in whole years: 15, or fewer to reach back only to the IPO.
+
+    Rounds up so the window still covers the IPO date itself. Without a usable
+    IPO date, the first price in the history stands in for it.
+    """
+    today = pd.Timestamp(today or datetime.now()).normalize()
+    listed = pd.NaT
+    if cp_df is not None and stock_name in cp_df.index and 'ipoDate' in cp_df.columns:
+        listed = pd.to_datetime(cp_df.loc[stock_name, 'ipoDate'], errors='coerce')
+    if pd.isna(listed) and price_df is not None and not price_df.empty:
+        listed = pd.to_datetime(price_df['date'], errors='coerce').min()
+    if pd.isna(listed) or listed >= today:
+        return VALUATION_MAX_LOOKBACK_YEARS
+    years_listed = int(np.ceil((today - listed).days / 365))
+    return int(min(VALUATION_MAX_LOOKBACK_YEARS, max(1, years_listed)))
+
+
 def render_valuation_analysis(price_df, fin, n_share, sl, stock_name, filtered_df, cp_df=None, sdf=None):
     if not has_income_statements(fin):
         st.info(
@@ -1143,7 +1164,13 @@ def render_valuation_analysis(price_df, fin, n_share, sl, stock_name, filtered_d
         format_func={'P/E': 'Price to earnings', 'P/S': 'Price to sales'}.get,
         key=f'val_ratio_{stock_name}',
     )
-    year = cols[1].slider('Lookback (years)', min_value=1, max_value=15, key=f"val_year_{stock_name}")
+    max_years = _valuation_max_lookback_years(stock_name, cp_df, price_df)
+    if max_years > 1:
+        year = cols[1].slider('Lookback (years)', min_value=1, max_value=max_years, key=f"val_year_{stock_name}")
+    else:
+        # A slider needs min < max; a stock listed under a year ago has one choice.
+        year = 1
+        cols[1].caption('Lookback: 1 year (listed less than a year ago)')
 
     start_date = datetime.now() - timedelta(days=365*year)
     last_year_df = price_df[price_df['date']>= str(start_date)]
