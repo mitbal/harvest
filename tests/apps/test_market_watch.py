@@ -168,7 +168,7 @@ class TestSizeColorOptions:
         assert len(mw._COLOR_OPTION_COL_MAP) > 0
 
     def test_1d_return_mapped_to_none(self):
-        assert mw._COLOR_OPTION_COL_MAP["1D Return %"] is None
+        assert mw._COLOR_OPTION_COL_MAP["1D Price Return %"] is None
 
     def test_usd_return_map_structure(self):
         for label, (col, days) in mw._USD_RETURN_MAP.items():
@@ -280,14 +280,14 @@ class TestTopMovers:
 class TestReturnColorThresholds:
 
     def test_scales_widen_with_horizon(self):
-        assert max(mw.get_return_color_threshold("1D Return %")) == 10
-        assert max(mw.get_return_color_threshold("1M Return %")) == 25
-        assert max(mw.get_return_color_threshold("10Y Return %")) == 100
+        assert max(mw.get_return_color_threshold("1D Price Return %")) == 10
+        assert max(mw.get_return_color_threshold("1M Price Return %")) == 25
+        assert max(mw.get_return_color_threshold("10Y Price Return %")) == 100
 
     def test_usd_and_total_variants_share_the_period_scale(self):
-        expected = mw.get_return_color_threshold("1Y Return %")
-        assert mw.get_return_color_threshold("1Y USD Return %") == expected
-        assert mw.get_return_color_threshold("Total 1Y USD Return %") == expected
+        expected = mw.get_return_color_threshold("1Y Price Return %")
+        assert mw.get_return_color_threshold("1Y USD Price Return %") == expected
+        assert mw.get_return_color_threshold("1Y USD Total Return %") == expected
 
 
 class TestNormalizeOnSharedDate:

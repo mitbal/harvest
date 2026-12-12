@@ -637,9 +637,12 @@ _RETURN_THRESHOLDS = {
 
 
 def get_return_color_threshold(label: str) -> list[float] | None:
-    """Resolve a horizon-aware scale for price and total-return variants."""
-    normalized = label.removeprefix('Total ').replace(' USD', '')
-    period = normalized.split()[0] if normalized else ''
+    """Resolve a horizon-aware scale for price and total-return variants.
+
+    Every return label leads with its horizon ('1Y Price Return %',
+    '10Y USD Total Return %'), so the first word picks the scale.
+    """
+    period = label.split()[0] if label else ''
     return _RETURN_THRESHOLDS.get(period)
 
 
@@ -904,7 +907,7 @@ def _reset_heatmap_filters():
     market = st.session_state.get('mw_sl', _DEFAULT_MARKET)
     st.session_state['mw_date'] = _latest_trading_date(market)
     st.session_state['mw_size'] = 'Market Cap'
-    st.session_state['mw_color'] = '1D Return %'
+    st.session_state['mw_color'] = '1D Price Return %'
     st.session_state['mw_sector'] = 'ALL'
     st.session_state['mw_group'] = True
     st.session_state['mw_mcap'] = 1 if market == 'S&P 500 (US)' else 10
@@ -939,7 +942,7 @@ def _market_changed():
         st.session_state['mw_region'] = 'ALL'
         st.session_state['mw_group'] = False
     else:
-        st.session_state['mw_color'] = '1D Return %'
+        st.session_state['mw_color'] = '1D Price Return %'
         st.session_state['mw_sector'] = 'ALL'
         st.session_state['mw_group'] = True
         st.session_state['mw_mcap'] = 1 if market == 'S&P 500 (US)' else 10
@@ -967,7 +970,9 @@ with header_slot:
             'selected period; click a region to zoom in. Switch to Line chart to compare '
             'the path over the period, rebased to 100.'
             if sl in _MACRO_MARKETS else
-            'Tile size and colour follow the selected measures. '
+            'Tile size and colour follow the selected measures. Price return is the '
+            'change in closing price; total return adds the dividends paid over the '
+            'same window. See "Price return vs total return" below the map. '
             'Click a stock tile to open its full analysis in the Ranking Screener; '
             'click a sector to zoom in.'
         ),
@@ -1351,6 +1356,33 @@ for _rc in _ret_pct_cols:
         universe_df[_rc] = universe_df[_rc] * 100
 
 
+# Shown under the map so the price/total labels in the color picker have a
+# definition one click away.
+_RETURN_DEFINITIONS_MD = """
+**Price return** is the change in the closing price over the window. Dividends
+are left out.
+
+- **1D** compares the selected date's close with the previous session's close.
+- **7D, 1M, 1Y and 10Y** count back 5, 21, 252 and 2,520 trading sessions from
+  the latest close. They always end on the latest close, whichever date is picked.
+
+**Total return** adds the cash dividends paid during the window to the price
+change:
+
+> Total return = (end price − start price + dividends) ÷ start price
+
+Dividends count when their ex-date falls in the last 365 days (1Y) or 3,650 days
+(10Y), adjusted for splits. They are added as cash, not reinvested, so the gap
+between total and price return is what dividends alone contributed. A stock that
+paid nothing shows the same value for both. Total return is available for 1Y and
+10Y only.
+
+**USD** variants (IDX only) convert the rupiah return at the USDIDR rate over the
+same window: (1 + IDR return) × (USDIDR at start ÷ USDIDR at end) − 1. A weaker
+rupiah lowers the USD return.
+"""
+
+
 # ── Treemap controls ──────────────────────────────────────────────────────── #
 
 _SIZE_OPTIONS = ['Market Cap', 'Revenue', 'Net Income', 'Dividend Yield']
@@ -1373,19 +1405,19 @@ size_var = toolbar.selectbox(
 # Build color-by options based on available columns.
 # Sentinels starting with '__' are computed at render time, not from universe columns.
 _COLOR_OPTION_COL_MAP = {
-    '1D Return %':              None,               # % return (IDR) from stored / live data
-    '7D Return %':              'return_7d',
-    '7D USD Return %':          '__usd_return__',   # IDR return × FX factor, JKSE only
-    '1M Return %':              'return_1m',
-    '1M USD Return %':          '__usd_return__',
-    '1Y Return %':              'return_1y',
-    '1Y USD Return %':          '__usd_return__',
-    '10Y Return %':             'return_10y',
-    '10Y USD Return %':         '__usd_return__',
-    'Total 1Y Return %':        'total_return_1y',
-    'Total 1Y USD Return %':    '__usd_return__',
-    'Total 10Y Return %':       'total_return_10y',
-    'Total 10Y USD Return %':   '__usd_return__',
+    '1D Price Return %':        None,               # % return (IDR) from stored / live data
+    '7D Price Return %':        'return_7d',
+    '7D USD Price Return %':    '__usd_return__',   # IDR return × FX factor, JKSE only
+    '1M Price Return %':        'return_1m',
+    '1M USD Price Return %':    '__usd_return__',
+    '1Y Price Return %':        'return_1y',
+    '1Y USD Price Return %':    '__usd_return__',
+    '10Y Price Return %':       'return_10y',
+    '10Y USD Price Return %':   '__usd_return__',
+    '1Y Total Return %':        'total_return_1y',
+    '1Y USD Total Return %':    '__usd_return__',
+    '10Y Total Return %':       'total_return_10y',
+    '10Y USD Total Return %':   '__usd_return__',
     'Dividend Yield':           'yield',
     'Profit Margin':            'medianProfitMargin',
     'Revenue Growth':           'revenueGrowth',
@@ -1395,12 +1427,23 @@ _COLOR_OPTION_COL_MAP = {
 
 # Maps each USD return label → (idr_column, period_in_days)
 _USD_RETURN_MAP = {
-    '7D USD Return %':          ('return_7d',        7),
-    '1M USD Return %':          ('return_1m',        30),
-    '1Y USD Return %':          ('return_1y',        365),
-    '10Y USD Return %':         ('return_10y',       3650),
-    'Total 1Y USD Return %':    ('total_return_1y',  365),
-    'Total 10Y USD Return %':   ('total_return_10y', 3650),
+    '7D USD Price Return %':    ('return_7d',        7),
+    '1M USD Price Return %':    ('return_1m',        30),
+    '1Y USD Price Return %':    ('return_1y',        365),
+    '10Y USD Price Return %':   ('return_10y',       3650),
+    '1Y USD Total Return %':    ('total_return_1y',  365),
+    '10Y USD Total Return %':   ('total_return_10y', 3650),
+}
+
+# Labels before the price/total split, so links shared earlier still open on
+# the same measure.
+_LEGACY_COLOR_LABELS = {
+    **{f'{p} Return %': f'{p} Price Return %' for p in ('1D', '7D', '1M', '1Y', '10Y')},
+    **{f'{p} USD Return %': f'{p} USD Price Return %' for p in ('7D', '1M', '1Y', '10Y')},
+    'Total 1Y Return %':      '1Y Total Return %',
+    'Total 1Y USD Return %':  '1Y USD Total Return %',
+    'Total 10Y Return %':     '10Y Total Return %',
+    'Total 10Y USD Return %': '10Y USD Total Return %',
 }
 
 _available_color_opts = [
@@ -1412,6 +1455,7 @@ _available_color_opts = [
 ]
 
 _color_qp = _qp.get('color', '')
+_color_qp = _LEGACY_COLOR_LABELS.get(_color_qp, _color_qp)
 _color_default_idx = (
     _available_color_opts.index(_color_qp)
     if _color_qp in _available_color_opts else 0
@@ -1630,9 +1674,9 @@ else:
     _ret_cols = [c for c in ['return_1d_pct'] if c in returns_df.columns]
     df_tree = df_tree.join(returns_df[_ret_cols], how='left')
 
-    if _effective_date != latest_trading_date and color_var_label != '1D Return %':
+    if _effective_date != latest_trading_date and color_var_label != '1D Price Return %':
         _status_details.append(
-            f'{color_var_label} uses the latest universe snapshot; only 1D Return % '
+            f'{color_var_label} uses the latest universe snapshot; only 1D Price Return % '
             f'is calculated for the effective trading date {date_to_str}.'
         )
 
@@ -1670,7 +1714,7 @@ else:
     # ── Resolve color column ───────────────────────────────────────────────── #
     _color_src_col = _COLOR_OPTION_COL_MAP[color_var_label]
     if _color_src_col is None:
-        # '1D Return %' — IDR % change from live/stored data
+        # '1D Price Return %' — IDR % change from live/stored data
         color_col_data = df_tree['return_1d_pct']
     elif _color_src_col == '__usd_return__':
         # Multi-period USD return — apply FX factor to the stored IDR return column
@@ -1684,7 +1728,7 @@ else:
     else:
         # Fallback: column not available — revert to 1D %
         color_col_data = df_tree['return_1d_pct']
-        color_var_label = '1D Return %'
+        color_var_label = '1D Price Return %'
 
     tree_input = build_tree_input(
         df_tree,
@@ -1696,13 +1740,13 @@ else:
 
     # ── Color map & threshold based on selected variable ─────────────────── #
     _return_labels = {
-        '1D Return %',
-        '7D Return %',        '7D USD Return %',
-        '1M Return %',        '1M USD Return %',
-        '1Y Return %',        '1Y USD Return %',
-        '10Y Return %',       '10Y USD Return %',
-        'Total 1Y Return %',  'Total 1Y USD Return %',
-        'Total 10Y Return %', 'Total 10Y USD Return %',
+        '1D Price Return %',
+        '7D Price Return %',  '7D USD Price Return %',
+        '1M Price Return %',  '1M USD Price Return %',
+        '1Y Price Return %',  '1Y USD Price Return %',
+        '10Y Price Return %', '10Y USD Price Return %',
+        '1Y Total Return %',  '1Y USD Total Return %',
+        '10Y Total Return %', '10Y USD Total Return %',
     }
     if color_var_label in _return_labels:
         color_map = 'red_green'
@@ -1807,6 +1851,11 @@ else:
             unit='' if 'Ratio' in color_var_label else '%',
         ))
 
+    # ── Return definitions ────────────────────────────────────────────────── #
+
+    with st.expander('Price return vs total return', icon=':material/help:', expanded=False):
+        st.markdown(_RETURN_DEFINITIONS_MD)
+
     # ── Distribution chart ────────────────────────────────────────────────── #
 
     with st.expander('Return distribution', expanded=False):
@@ -1845,7 +1894,7 @@ else:
                 alt.Chart(hist_df)
                 .mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
                 .encode(
-                    x=alt.X('return:Q', title='1D Return (%)',
+                    x=alt.X('return:Q', title='1D Price Return (%)',
                             scale=alt.Scale(domain=[p2, p98])),
                     y=alt.Y('count:Q', title='Number of stocks'),
                     color=alt.Color('color:N', scale=None, legend=None),
@@ -1882,7 +1931,7 @@ else:
             'sector': st.column_config.TextColumn('Sector'),
             'close': st.column_config.NumberColumn('Close', format='%,.2f'),
             'prev_close': st.column_config.NumberColumn('Previous close', format='%,.2f'),
-            'return_1d_pct': st.column_config.NumberColumn('1D Return %', format='%+.2f%%'),
+            'return_1d_pct': st.column_config.NumberColumn('1D Price Return %', format='%+.2f%%'),
             'mktCap_B': st.column_config.NumberColumn(
                 f'Market cap ({market_cap_currency} bn)', format='%,.1f'
             ),
