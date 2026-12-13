@@ -2,6 +2,7 @@ import os
 import io
 import json
 import logging
+from urllib.parse import urlencode
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -32,9 +33,19 @@ st.html("""
     [data-testid="stMainBlockContainer"] { padding-top: 3.5rem; }
 </style>
 """)
-header_slot = st.container(key='mw_header')
+# Title on the left and the market switch on the right share the first row, so
+# the measure controls below fit on one line at desktop widths. Both rows wrap
+# on narrow screens.
+header_row = st.container(
+    horizontal=True,
+    vertical_alignment='center',
+    horizontal_alignment='distribute',
+    key='mw_header',
+)
+header_slot = header_row.container(width='content')
+market_slot = header_row.container(width='content')
 toolbar = st.container(horizontal=True, vertical_alignment='bottom', key='mw_toolbar')
-stats_slot = st.container()
+stats_slot = st.container(key='mw_stats')
 
 api_key = os.environ['FMP_API_KEY']
 redis_url = os.environ['REDIS_URL']
@@ -705,6 +716,238 @@ def color_legend_html(title: str, colors: list[str], breaks: list[float], unit: 
     )
 
 
+def breadth_bar_html(n_up: int, n_down: int, n_flat: int) -> str:
+    """Advancers vs decliners as one thin split bar, counts at either end."""
+    total = n_up + n_down + n_flat
+    if not total:
+        return ''
+
+    def segment(count, color):
+        if not count:
+            return ''
+        return f'<span style="width:{count / total * 100:.2f}%;background:{color}"></span>'
+
+    return (
+        '<div role="img" '
+        f'aria-label="{n_up} up, {n_down} down, {n_flat} unchanged" '
+        'style="display:flex;align-items:center;gap:6px;font-size:0.8rem;font-weight:700;'
+        'font-variant-numeric:tabular-nums;white-space:nowrap">'
+        f'<span style="color:{cs.CHART_POSITIVE}">▲ {n_up}</span>'
+        '<span style="display:flex;width:120px;height:8px;border-radius:99px;overflow:hidden;'
+        f'background:{cs.CHART_GRID}">'
+        + segment(n_up, cs.CHART_POSITIVE)
+        + segment(n_flat, '#94A3B8')
+        + segment(n_down, cs.CHART_NEGATIVE)
+        + '</span>'
+        f'<span style="color:{cs.CHART_NEGATIVE}">{n_down} ▼</span>'
+        '</div>'
+    )
+
+
+def signed_md(value: float, unit: str = '%') -> str:
+    """Bold signed number, green when positive and red when negative (Markdown)."""
+    text = f'**{value:+.2f}{unit}**'
+    if value > 0:
+        return f':green[{text}]'
+    if value < 0:
+        return f':red[{text}]'
+    return text
+
+
+def render_status_line(badge: str, n_up: int, n_down: int, n_flat: int,
+                       summary: str, details: list[str]) -> None:
+    """Date badge, breadth bar and summary numbers in one row above the map."""
+    with stats_slot.container(horizontal=True, vertical_alignment='center', gap='small'):
+        st.markdown(badge, width='content')
+        bar = breadth_bar_html(n_up, n_down, n_flat)
+        if bar:
+            st.html(bar, width='content')
+        st.caption(summary, help='  \n'.join(details), width='content')
+
+
+# Header bands for the treemap's group levels: sectors darker than industries,
+# both from the page's own grey-green line colour so the map reads as one surface.
+_SECTOR_BAND = '#D3DCD7'
+_INDUSTRY_BAND = '#E3E9E6'
+
+
+def _band_label(font_size: int, name_color: str, weight: int) -> dict:
+    """upperLabel for a group level: the name, then its tile-weighted value."""
+    def part(color):
+        return {'fontSize': font_size, 'fontWeight': weight, 'color': color}
+
+    return {
+        'show': True,
+        'fontSize': font_size,
+        'overflow': 'truncate',
+        'rich': {
+            'n': part(name_color),
+            'up': part(cs.CHART_POSITIVE),
+            'down': part(cs.CHART_NEGATIVE),
+            'flat': part(ui.TOKENS['muted']),
+        },
+    }
+
+
+def heatmap_tooltip_js(
+    color_label: str,
+    *,
+    signed: bool,
+    unit: str,
+    group_prefix: str,
+    size_label: str | None = None,
+    size_kind: str = 'compact',
+    size_scale: float = 1.0,
+    size_prefix: str = '',
+    click_hint: str | None = None,
+) -> str:
+    """
+    Tooltip for the heatmap: the tile's name with its group path underneath,
+    the signed colour value, and optionally the tile size.
+    ``size_kind`` is 'compact' (1.2T, scaled by ``size_scale``) or 'pct'.
+    """
+    js = """
+function(info){
+  var v=info.value||[];var p=info.treePathInfo||[];var names=[];
+  for(var i=1;i<p.length;i+=1){names.push(String(p[i].name).split('\\n')[0]);}
+  if(!names.length){return '';}
+  var leaf=!(info.data&&info.data.children);
+  var head=leaf?names[names.length-1]:names.join(' / ');
+  var sub=leaf?names.slice(0,-1).join(' / '):'';
+  var out='<div class="tooltip-title">'+head+'</div>';
+  if(sub){out+='<div style="opacity:.65;font-size:11px;margin-bottom:4px">'+sub+'</div>';}
+  var c=v[1];
+  if(typeof c==='number'&&isFinite(c)){
+    var col=__SIGNED__?(c>0?'__POS__':(c<0?'__NEG__':'inherit')):'inherit';
+    out+=(leaf?'':'__GROUP_PREFIX__')+'__COLOR_LABEL__: <b style="color:'+col+'">'
+      +((__SIGNED__&&c>0)?'+':'')+c.toFixed(2)+'__UNIT__</b>';
+  }
+  var s=v[0];
+  if(__HAS_SIZE__&&typeof s==='number'&&isFinite(s)&&(leaf||'__SIZE_KIND__'!=='pct')){
+    var st='__SIZE_KIND__'==='pct'?s.toFixed(2)+'%'
+      :'__SIZE_PREFIX__'+new Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:2}).format(s*__SIZE_SCALE__);
+    out+='<br>'+(leaf?'':'Total ')+'__SIZE_LABEL__: '+st;
+  }
+  if(leaf&&__HAS_CLICK__){out+='<div style="opacity:.65;font-size:11px;margin-top:4px">__CLICK__</div>';}
+  return out;}
+"""
+    replacements = {
+        '__SIGNED__': 'true' if signed else 'false',
+        '__POS__': cs.CHART_POSITIVE,
+        '__NEG__': cs.CHART_NEGATIVE,
+        '__GROUP_PREFIX__': group_prefix,
+        '__COLOR_LABEL__': color_label,
+        '__UNIT__': unit,
+        '__HAS_SIZE__': 'true' if size_label else 'false',
+        '__SIZE_KIND__': size_kind,
+        '__SIZE_PREFIX__': size_prefix,
+        '__SIZE_SCALE__': repr(float(size_scale)),
+        '__SIZE_LABEL__': size_label or '',
+        '__HAS_CLICK__': 'true' if click_hint else 'false',
+        '__CLICK__': click_hint or '',
+    }
+    for token, value in replacements.items():
+        js = js.replace(token, value)
+    return hp.JsCode(' '.join(js.split())).js_code
+
+
+def style_heatmap_option(
+    option: dict,
+    *,
+    grouped: bool,
+    signed: bool,
+    unit: str,
+    tooltip_js: str,
+    strip_suffix: str | None = None,
+) -> dict:
+    """
+    Page look for both heatmaps: edge-to-edge map, sectors separated by the page
+    background, group headers that carry the group's value, a light breadcrumb,
+    and tile labels without the exchange suffix.
+    """
+    option['title'] = {'show': False}
+    option['tooltip'] = {'formatter': tooltip_js}
+    series = option['series'][0]
+    series.pop('width', None)
+    series.pop('height', None)
+    series.update({'top': 0, 'left': 0, 'right': 0, 'bottom': 30})
+
+    series['breadcrumb'] = {
+        'show': True,
+        'left': 0,
+        'bottom': 2,
+        'height': 22,
+        'itemStyle': {
+            'color': '#FFFFFF',
+            'borderColor': ui.TOKENS['line'],
+            'borderWidth': 1,
+            'shadowBlur': 0,
+            'textStyle': {'color': ui.TOKENS['ink_soft'], 'fontSize': 11, 'fontWeight': 600},
+        },
+        'emphasis': {
+            'itemStyle': {
+                'color': ui.TOKENS['mint'],
+                'textStyle': {'color': ui.TOKENS['ink']},
+            },
+        },
+    }
+
+    band_formatter = hp.JsCode(
+        "function(p){var v=p.value||[];var c=v[1];var n=String(p.name);"
+        "if(typeof c!=='number'||!isFinite(c)){return '{n|'+n+'}';}"
+        f"var signed={'true' if signed else 'false'};"
+        "var k=signed?(c>0?'up':(c<0?'down':'flat')):'flat';"
+        f"return '{{n|'+n+'}}  {{'+k+'|'+((signed&&c>0)?'+':'')+c.toFixed(2)+'{unit}}}';}}"
+    ).js_code
+
+    leaf_label = {
+        'show': True,
+        'color': '#FFFFFF',
+        'fontWeight': 'bold',
+        'overflow': 'truncate',
+    }
+    if strip_suffix:
+        leaf_label['formatter'] = hp.JsCode(
+            "function(p){return String(p.name).replace('"
+            + strip_suffix + "\\n','\\n');}"
+        ).js_code
+        series['label']['formatter'] = leaf_label['formatter']
+
+    # Root: sectors sit on the page background with a small gutter between them
+    root = {
+        'itemStyle': {'borderWidth': 0, 'gapWidth': 3, 'borderColor': cs.CHART_SURFACE},
+        'upperLabel': {'show': False},
+        'label': {'show': False},
+    }
+    if grouped:
+        sector = {
+            'itemStyle': {'borderWidth': 2, 'gapWidth': 2, 'borderColor': _SECTOR_BAND},
+            'upperLabel': {**_band_label(12, ui.TOKENS['ink'], 700), 'height': 22,
+                           'formatter': band_formatter},
+            'label': {'show': False},
+        }
+        industry = {
+            'itemStyle': {'borderWidth': 1, 'gapWidth': 1, 'borderColor': _INDUSTRY_BAND},
+            'upperLabel': {**_band_label(10, ui.TOKENS['ink_soft'], 600), 'height': 16,
+                           'formatter': band_formatter},
+        }
+        leaf = {
+            'itemStyle': {'borderWidth': 0, 'gapWidth': 1, 'borderColor': _INDUSTRY_BAND},
+            'label': leaf_label,
+            'upperLabel': {'show': False},
+        }
+        series['levels'] = [root, sector, industry, leaf]
+    else:
+        root['itemStyle']['gapWidth'] = 2
+        leaf = {
+            'itemStyle': {'borderWidth': 0, 'gapWidth': 1, 'borderColor': cs.CHART_SURFACE},
+            'label': leaf_label,
+            'upperLabel': {'show': False},
+        }
+        series['levels'] = [root, leaf]
+    return option
+
+
 def line_end_labels(norm_df: pd.DataFrame, group_col: str, color_scale: alt.Scale) -> alt.LayerChart:
     """
     Dot + name at each line's last point, so series are not told apart by colour alone.
@@ -948,7 +1191,7 @@ def _market_changed():
         st.session_state['mw_mcap'] = 1 if market == 'S&P 500 (US)' else 10
 
 
-stock_select = toolbar.segmented_control(
+stock_select = market_slot.segmented_control(
     'Market',
     _MARKET_OPTIONS,
     default=_market_default,
@@ -972,7 +1215,7 @@ with header_slot:
             if sl in _MACRO_MARKETS else
             'Tile size and colour follow the selected measures. Price return is the '
             'change in closing price; total return adds the dividends paid over the '
-            'same window. See "Price return vs total return" below the map. '
+            'same window. See the "Price return vs total return" tab below the map. '
             'Click a stock tile to open its full analysis in the Ranking Screener; '
             'click a sector to zoom in.'
         ),
@@ -1166,16 +1409,18 @@ def render_macro_market(kind: str, end: date) -> None:
         if fx_note:
             details.append(fx_note)
         badge = (
-            f':gray-badge[{latest_close}]' if latest_close == end
+            f':gray-badge[:material/calendar_today: {latest_close}]' if latest_close == end
             else f':orange-badge[:material/info: Showing {latest_close}]'
         )
-        with stats_slot:
-            st.caption(
-                f'{badge}&ensp;**{n_up}** of {len(valid)} {cfg["plural"]} up over {period} '
-                f'(:green[▲ {n_up}] :red[▼ {n_down}])'
-                f'&ensp;·&ensp;Median **{float(valid.median()):+.2f}%**',
-                help='  \n'.join(details),
-            )
+        render_status_line(
+            badge,
+            n_up,
+            n_down,
+            len(valid) - n_up - n_down,
+            f'**{n_up}** of {len(valid)} {cfg["plural"]} up over {period}'
+            f'&ensp;·&ensp;Median {signed_md(float(valid.median()))}',
+            details,
+        )
 
     if view == 'treemap':
         _render_macro_treemap(kind, cfg, rets, period, group_secs, fx_note)
@@ -1219,26 +1464,20 @@ def _render_macro_treemap(kind, cfg, rets, period, group_secs, fx_note):
         colormap='red_green',
         group_secs=group_secs,
     )
-    option['title'] = {'show': False}
     option.setdefault('aria', {})['description'] = (
         f'Treemap of {cfg["plural"]}{", grouped by region" if group_secs else ""}; '
         f'tile color represents the {period} return.'
     )
     # Tile size carries no information here, so the tooltip shows only the return
-    option['tooltip'] = {
-        'formatter': hp.JsCode(
-            "function(info){var v=info.value||[];var p=[];"
-            "for(var i=1;i<info.treePathInfo.length;i+=1){"
-            "p.push(String(info.treePathInfo[i].name).split('\\n')[0]);}"
-            "var r=(typeof v[1]==='number')?(v[1]>=0?'+':'')+v[1].toFixed(2)+'%':'N/A';"
-            f"return '<div class=\"tooltip-title\">'+p.join(' / ')+'</div>{color_label}: '+r;}}"
-        ).js_code,
-    }
-    _series = option['series'][0]
-    _series.pop('width', None)
-    _series.pop('height', None)
-    _series.update({'top': 0, 'left': 0, 'right': 0, 'bottom': 28})
-    _series['levels'][0]['upperLabel'] = {'show': False}
+    style_heatmap_option(
+        option,
+        grouped=group_secs,
+        signed=True,
+        unit='%',
+        tooltip_js=heatmap_tooltip_js(
+            color_label, signed=True, unit='%', group_prefix='Average ',
+        ),
+    )
 
     treemap_height = remaining_viewport_height('mw_viewport', reserve=64)
     st_echarts(
@@ -1323,6 +1562,7 @@ def _render_macro_lines(cfg, prices, rets, period, line_start, visible):
                 value=f'{period_rets[lbl]:+.2f}%',
                 delta=f'{d_ret:+.2f}% 1D' if np.isfinite(d_ret) else None,
                 help=f'Return over **{period}** | 1-day change on the latest close',
+                border=True,
             )
 
 
@@ -1771,16 +2011,18 @@ else:
     elif _price_notice:
         _status_badge = f':orange-badge[:material/info: Showing {date_to_str}]'
     else:
-        _status_badge = f':gray-badge[{date_to_str}]'
-    with stats_slot:
-        st.caption(
-            f'{_status_badge}&ensp;**{breadth_pct:.0f}%** of stocks up '
-            f'(:green[▲ {n_gainers}] :red[▼ {n_losers}])'
-            f'&ensp;·&ensp;Median **{med_return:+.2f}%**'
-            f'&ensp;·&ensp;Equal-weight **{avg_return:+.2f}%**'
-            f'&ensp;·&ensp;{n_reporting} of {len(symbols_tuple)} stocks priced',
-            help='  \n'.join(_status_details),
-        )
+        _status_badge = f':gray-badge[:material/calendar_today: {date_to_str}]'
+    render_status_line(
+        _status_badge,
+        n_gainers,
+        n_losers,
+        n_flat,
+        f'**{breadth_pct:.0f}%** of stocks up'
+        f'&ensp;·&ensp;Median {signed_md(med_return)}'
+        f'&ensp;·&ensp;Equal-weight {signed_md(avg_return)}'
+        f'&ensp;·&ensp;:gray[{n_reporting} of {len(symbols_tuple)} priced]',
+        _status_details,
+    )
 
     # ── Build treemap ─────────────────────────────────────────────────────── #
 
@@ -1811,14 +2053,37 @@ else:
 
         # Edge-to-edge map: the toolbar already names the measures, and the
         # root "ALL" header row adds nothing
-        option['title'] = {'show': False}
-        _series = option['series'][0]
-        _series.pop('width', None)
-        _series.pop('height', None)
-        _series.update({'top': 0, 'left': 0, 'right': 0, 'bottom': 28})
-        _series['levels'][0]['upperLabel'] = {'show': False}
+        _color_unit = '' if 'Ratio' in color_var_label else '%'
+        _color_signed = color_var_label in _return_labels or 'Growth' in color_var_label
+        _size_formats = {
+            # (kind, scale): market cap is stored in billions
+            'Market Cap':     ('compact', 1e9),
+            'Revenue':        ('compact', 1.0),
+            'Net Income':     ('compact', 1.0),
+            'Dividend Yield': ('pct', 1.0),
+        }
+        _size_kind, _size_scale = _size_formats[size_var]
+        style_heatmap_option(
+            option,
+            grouped=group_secs,
+            signed=_color_signed,
+            unit=_color_unit,
+            strip_suffix='.JK' if sl == 'JKSE' else None,
+            tooltip_js=heatmap_tooltip_js(
+                color_var_label,
+                signed=_color_signed,
+                unit=_color_unit,
+                group_prefix='Size-weighted ',
+                size_label=size_var,
+                size_kind=_size_kind,
+                size_scale=_size_scale,
+                size_prefix=f'{market_cap_currency} ',
+                click_hint='Click to open in the Screener',
+            ),
+        )
 
-        target_market = 'JKSE' if sl == 'JKSE' else 'S&P500'
+        # 'US' rather than 'S&P500': a bare '&' would split the query string
+        target_market = 'JKSE' if sl == 'JKSE' else 'US'
         click_event_js = (
             "function(params){"
             "if(params.data.children){return null;}"
@@ -1851,14 +2116,21 @@ else:
             unit='' if 'Ratio' in color_var_label else '%',
         ))
 
-    # ── Return definitions ────────────────────────────────────────────────── #
+    # ── Below the map: movers, distribution, definitions ──────────────────── #
+    # Tabs instead of stacked expanders; every tab is cheap, so all of them run.
 
-    with st.expander('Price return vs total return', icon=':material/help:', expanded=False):
+    tab_movers, tab_dist, tab_defs = st.tabs([
+        ':material/swap_vert: Top 1D movers',
+        ':material/bar_chart: 1D return distribution',
+        ':material/help: Price return vs total return',
+    ])
+
+    with tab_defs:
         st.markdown(_RETURN_DEFINITIONS_MD)
 
     # ── Distribution chart ────────────────────────────────────────────────── #
 
-    with st.expander('Return distribution', expanded=False):
+    with tab_dist:
         dist_df = returns_df.reset_index(names='stock')[['return_1d_pct']].dropna()
         dist_df = dist_df.rename(columns={'return_1d_pct': 'return'})
 
@@ -1915,19 +2187,28 @@ else:
 
     # ── Top gainers / losers table ────────────────────────────────────────── #
 
-    with st.expander('Top gainers and losers', expanded=False):
+    with tab_movers:
         merged_tbl = filtered_uni[['sector', 'industry', 'mktCap_B']].join(
             returns_df[['close', 'prev_close', 'return_1d_pct']], how='inner'
         ).dropna(subset=['return_1d_pct'])
 
-        col_g, col_l = st.columns(2)
-
         top_gainers, top_losers = select_top_movers(merged_tbl)
-        top_gainers = top_gainers.reset_index(names='stock')
-        top_losers = top_losers.reset_index(names='stock')
+        _screener_market = 'JKSE' if sl == 'JKSE' else 'US'
+
+        def _movers_frame(frame: pd.DataFrame) -> pd.DataFrame:
+            frame = frame.reset_index(names='stock')
+            frame['link'] = [
+                'stock_picker?' + urlencode({'market': _screener_market, 'stock': s})
+                for s in frame['stock']
+            ]
+            return frame[['link', 'sector', 'close', 'prev_close', 'return_1d_pct', 'mktCap_B']]
 
         cfig_g = {
-            'stock': st.column_config.TextColumn('Stock'),
+            'link': st.column_config.LinkColumn(
+                'Stock',
+                display_text=r'stock=([^&]+)',
+                help='Open the stock in the Screener',
+            ),
             'sector': st.column_config.TextColumn('Sector'),
             'close': st.column_config.NumberColumn('Close', format='%,.2f'),
             'prev_close': st.column_config.NumberColumn('Previous close', format='%,.2f'),
@@ -1935,21 +2216,23 @@ else:
             'mktCap_B': st.column_config.NumberColumn(
                 f'Market cap ({market_cap_currency} bn)', format='%,.1f'
             ),
-            'industry': None,
         }
 
-        with col_g:
-            st.markdown(f'#### Gainers ({len(top_gainers)})')
-            st.dataframe(
-                top_gainers[['stock', 'sector', 'close', 'prev_close', 'return_1d_pct', 'mktCap_B']],
-                column_config=cfig_g,
-                hide_index=True,
-            )
-
-        with col_l:
-            st.markdown(f'#### Losers ({len(top_losers)})')
-            st.dataframe(
-                top_losers[['stock', 'sector', 'close', 'prev_close', 'return_1d_pct', 'mktCap_B']],
-                column_config=cfig_g,
-                hide_index=True,
-            )
+        col_g, col_l = st.columns(2)
+        for col, frame, title, empty in (
+            (col_g, top_gainers, ':green[:material/trending_up:] **Top gainers**',
+             'No stock rose on this date.'),
+            (col_l, top_losers, ':red[:material/trending_down:] **Top losers**',
+             'No stock fell on this date.'),
+        ):
+            with col:
+                st.markdown(f'{title} :gray[({len(frame)})]')
+                if frame.empty:
+                    st.caption(empty)
+                else:
+                    st.dataframe(
+                        _movers_frame(frame),
+                        column_config=cfig_g,
+                        hide_index=True,
+                        height=388,
+                    )
