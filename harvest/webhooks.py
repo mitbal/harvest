@@ -13,6 +13,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse, Response
 
 import harvest.alerts as alerts
+import harvest.analytics as analytics
 import harvest.donations as donations
 
 
@@ -48,7 +49,21 @@ async def _donation(request, provider: str, verified: bool, parse) -> Response:
         # A 5xx makes the provider retry; the insert is idempotent.
         return Response(status_code=500)
     logger.info('Donation webhook | provider=%s | tx=%s | status=%s', provider, donation.provider_tx_id, result['status'])
+    if result['status'] != 'duplicate':
+        await run_in_threadpool(analytics.send_server_event, 'purchase', purchase_params(donation, result))
     return JSONResponse({'status': result['status']})
+
+
+def purchase_params(donation, result: dict) -> dict:
+    """GA ``purchase`` params for a new donation: money and outcome only, never the email."""
+    return {
+        'transaction_id': f'{donation.provider}:{donation.provider_tx_id}',
+        'value': donation.amount_idr,
+        'currency': 'IDR',
+        'provider': donation.provider,
+        'access': result['status'],
+        'access_days': result.get('days'),
+    }
 
 
 async def bmc_webhook(request):
@@ -85,6 +100,8 @@ async def telegram_webhook(request):
     try:
         if command == '/start' and argument.strip():
             reply = await run_in_threadpool(alerts.link_chat, service_client(), argument.strip(), chat_id)
+            if reply != alerts.EXPIRED_LINK_REPLY:
+                await run_in_threadpool(analytics.send_server_event, 'telegram_connect', {})
         elif command == '/stop':
             reply = await run_in_threadpool(alerts.unlink_chat, service_client(), chat_id)
         else:

@@ -22,6 +22,7 @@ from typing import Optional
 
 import streamlit as st
 
+from harvest import analytics
 from harvest.donations import TIERS, is_active, is_enforced  # noqa: F401  (re-exported)
 
 
@@ -149,6 +150,10 @@ def _paywall_markup(title: str, subtitle: str, email: Optional[str]) -> str:
 def _render_paywall(title: str, subtitle: str, key: str) -> None:
     """The paywall card with its actions inside; ``key`` keeps the widgets unique."""
     email = current_email()
+    # Once per session for each place it shows; flushed here because a dialog reruns on its own
+    analytics.track_once('paywall_view', f'paywall:{key}:{title}', location=key, paywall=title,
+                         logged_in=bool(email))
+    analytics.flush()
     with st.container(key=f'hv-paywall-{key}'):
         st.html(_paywall_markup(title, subtitle, email))
         with st.container(horizontal=True):

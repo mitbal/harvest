@@ -66,6 +66,24 @@ GA_SCRIPT = f"""
     page_path: window.location.pathname + window.location.search,
     page_title: document.title
   }});
+
+  // Key events for links that leave the app: a donation link starts the supporter
+  // checkout, a t.me link starts Telegram linking. Capture phase, so it runs before
+  // the browser follows the link.
+  document.addEventListener('click', function (e) {{
+    var a = e.target && e.target.closest && e.target.closest('a[href]');
+    if (!a) return;
+    var href = a.href || '';
+    var where = a.closest('[data-testid="stSidebar"]') ? 'sidebar' : 'page';
+    if (/trakteer\\.id|buymeacoffee\\.com/.test(href)) {{
+      gtag('event', 'begin_checkout', {{
+        provider: href.indexOf('trakteer') >= 0 ? 'trakteer' : 'bmc',
+        location: where
+      }});
+    }} else if (/^https:\\/\\/t\\.me\\//.test(href)) {{
+      gtag('event', 'telegram_open', {{ location: where }});
+    }}
+  }}, true);
 </script>
 
 <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5027985566203504"

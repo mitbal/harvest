@@ -3,6 +3,7 @@ import logging
 
 import streamlit as st
 
+from harvest import analytics
 from harvest.premium import has_access
 from harvest.utils import setup_logging
 
@@ -82,6 +83,9 @@ pages = st.navigation(
 # (e.g. accounts.google.com). Direct opens / bookmarks have no referrer.
 if st.user.is_logged_in and 'has_redirected_after_login' not in st.session_state:
     st.session_state['has_redirected_after_login'] = True
+    # GA key event when the Google token was issued moments ago; queued now, sent by the next flush
+    if analytics.is_fresh_login(st.user.get('iat')):
+        analytics.track('login', method='google')
     if pages.title == 'Home':
         try:
             referrer = st.context.headers.get('Referer', '')
@@ -140,6 +144,9 @@ st.html("""
         color: #064E3B !important;
     }
 
+    /* GA event runner: no layout */
+    [class*="st-key-hv-ga-"] { display: none !important; }
+
     /* Make sidebar page names bigger */
     [data-testid="stSidebarNav"] a span,
     [data-testid="stSidebarNavLink"] span {
@@ -164,7 +171,10 @@ with st.sidebar:
     )
     st.divider()
 
+# GA events queued in callbacks or before an st.rerun(), then the ones this page queued
+analytics.flush()
 pages.run()
+analytics.flush()
 
 with open('footer.html', 'r') as f:
     footer = f.read()

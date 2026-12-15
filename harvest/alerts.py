@@ -228,12 +228,15 @@ def _mask(email: str) -> str:
     return f"{name[:2]}{'*' * max(len(name) - 2, 1)}@{domain}"
 
 
+EXPIRED_LINK_REPLY = ('This link has expired. Open My Trades on panendividen.com and press '
+                      '"Link Telegram" to get a new one.')
+
+
 def link_chat(client, token: str, chat_id) -> str:
     """Attach a Telegram chat to the account that created ``token``; returns the reply text."""
     settings = store.settings_for_link_token(client, token)
     if settings is None:
-        return ('This link has expired. Open My Trades on panendividen.com and press '
-                '"Link Telegram" to get a new one.')
+        return EXPIRED_LINK_REPLY
     store.save_settings(client, settings['email'], {'telegram_chat_id': str(chat_id), 'telegram_link_token': None})
     return f"Linked. Dividend Play alerts for {_mask(settings['email'])} will arrive here. Send /stop to turn them off."
 

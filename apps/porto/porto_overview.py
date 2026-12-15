@@ -16,6 +16,7 @@ from st_supabase_connection import SupabaseConnection
 import harvest.plot as hp
 import harvest.data as hd
 import harvest.portfolio as hpf
+from harvest import analytics
 from harvest import chart_style as cs
 from harvest import page_ui as ui
 from harvest.utils import setup_logging
@@ -26,6 +27,8 @@ hp.enable_chart_theme()
 
 PROJECTION_MAX_GROWTH = 50.0  # upper bound for the income growth input (%)
 DIVIDEND_FETCH_WORKERS = 8
+# How each input method is named in the GA portfolio_load event
+_GA_METHODS = {'Form': 'form', 'Upload CSV': 'csv', 'Paste from Stockbit': 'stockbit'}
 
 
 def render_dividend_timeline(div_lists: list[pd.DataFrame], view_type: str) -> None:
@@ -442,6 +445,8 @@ with st.expander('Portfolio data', icon=':material/edit_note:', expanded=data_in
                 # Toast stays visible even after the input panel collapses
                 st.toast(f'Loaded {len(submitted_df)} portfolio holdings.', icon=':material/check_circle:')
                 logger.info(f'Porto data submitted via {method}: {len(submitted_df)} holdings')
+                analytics.track('portfolio_load', method=_GA_METHODS.get(method, method),
+                                holdings=len(submitted_df))
                 # Rerun so the input panel collapses and the dashboard comes into view
                 st.rerun()
 

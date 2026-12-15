@@ -8,6 +8,7 @@ import streamlit as st
 import harvest.data as hd
 import harvest.plot as hp
 import harvest.simulator as hs
+from harvest import analytics
 from harvest import chart_style as cs
 from harvest import page_ui as ui
 from harvest.universe import read_redis_frame
@@ -522,6 +523,7 @@ def render_stock():
                 if run_button():
                     submitted = stock_submission(raw_stock_name, value_mio, start, end, drip)
                     st.session_state[STOCK_STATE_KEY] = submitted
+                    analytics.track('simulator_run', mode='stock', drip=bool(drip))
             note(
                 'The simulator buys whole 100-share lots near the start of the selected '
                 'period, then compares reinvesting dividends in the same stock (bought on '
@@ -666,6 +668,8 @@ def render_portfolio():
                     previous_rows = submitted['rows']
                     submitted = portfolio_submission(sim3_allocations, start, end, drip)
                     st.session_state[PORTFOLIO_STATE_KEY] = submitted
+                    analytics.track('simulator_run', mode='portfolio', drip=bool(drip),
+                                    stocks=sum(1 for ticker, _ in submitted['rows'] if ticker))
                     if submitted['rows'] != previous_rows:
                         st.rerun()
             note(

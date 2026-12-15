@@ -20,6 +20,7 @@ from streamlit_echarts5 import st_echarts
 from datetime import date, datetime, timedelta
 
 import harvest.plot as hp
+from harvest import analytics
 import harvest.data as hd
 from harvest import chart_style as cs
 from harvest import page_ui as ui
@@ -2613,6 +2614,8 @@ if not stock_name:
 if st.query_params.get('stock') != stock_name:
     st.query_params['stock'] = stock_name
 st.session_state['_stock_picker_url'] = stock_name
+# GA: one stock_view per stock per session (reruns on the same stock do not count again)
+analytics.track_once('stock_view', f'stock:{sl}:{stock_name}', symbol=stock_name, market=sl)
 
 try:
     with st.spinner(f'Loading data for {stock_name}...'):
