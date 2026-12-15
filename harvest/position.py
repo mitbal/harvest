@@ -19,7 +19,7 @@ import pandas as pd
 import harvest.data as hd
 
 
-SCAN_SCHEMA_VERSION = 4
+SCAN_SCHEMA_VERSION = 5
 PROFILE_BATCH_SIZE = 30
 SCAN_WORKERS = 5
 MIN_PROJECTION_GROWTH = -20.0
@@ -67,6 +67,8 @@ RESULT_COLUMNS = [
     "ROE",
     "Share Change 1Y",
     "Quality Data",
+    "Price vs 200D",
+    "Return 6M",
 ]
 # The page's form defaults; the published screen uses the same values.
 DEFAULT_FILTERS = {
@@ -79,6 +81,10 @@ DEFAULT_FILTERS = {
     "require_recent_growth": True,
     "require_both_discounts": True,
     "require_quality": True,
+    # Both lifted the 2016-2025 backtest (dividends included) from 7.5% to 16.1% a year,
+    # 10.4% without SMBR's 2016 run; 0 / False turns them off. See screen_rules.
+    "max_margin_to_median": 1.5,
+    "require_uptrend": True,
 }
 # The published screen (scan and backtest) analyzes more companies than the page's form.
 PUBLISHED_SCREEN = {**DEFAULT_FILTERS, "max_companies": 200}
@@ -90,6 +96,8 @@ MIN_CASH_CONVERSION = 80.0
 MIN_ROE = 8.0
 MAX_SHARE_CHANGE = 5.0
 CASH_CONVERSION_QUARTERS = 12
+TREND_SESSIONS = 200
+MOMENTUM_SESSIONS = 126
 # FMP statement fields the quality checks and P/B need, by statement.
 STATEMENT_FIELDS = {
     "income-statement": ["interestExpense", "incomeBeforeTax", "weightedAverageShsOut"],
@@ -512,6 +520,18 @@ def price_start(history_years: int) -> str:
     return (datetime.date.today() - datetime.timedelta(days=(history_years + 1) * 366)).isoformat()
 
 
+def price_trend(prices: pd.DataFrame) -> dict:
+    """Last close against its 200-session average and its six-month return, in percent."""
+    closes = prices.sort_values("date")["close"].astype(float).dropna()
+    closes = closes[closes > 0]
+    trend = {"Price vs 200D": np.nan, "Return 6M": np.nan}
+    if len(closes) >= TREND_SESSIONS:
+        trend["Price vs 200D"] = finite((closes.iloc[-1] / closes.tail(TREND_SESSIONS).mean() - 1) * 100)
+    if len(closes) > MOMENTUM_SESSIONS:
+        trend["Return 6M"] = finite((closes.iloc[-1] / closes.iloc[-1 - MOMENTUM_SESSIONS] - 1) * 100)
+    return trend
+
+
 def analyze_frames(
     symbol: str,
     profile: dict,
@@ -638,6 +658,7 @@ def analyze_frames(
         "Book Growth 5Y": books["5y"],
         **quality,
         "Quality Data": has_quality_data(quality, bank),
+        **price_trend(prices),
     }
     if not include_history:
         return row
@@ -775,6 +796,18 @@ def screen_rules(results: pd.DataFrame, filters: dict) -> pd.DataFrame:
         )
         rules[f"ROE < {MIN_ROE:g}%"] = roe.isna() | (roe >= MIN_ROE)
         rules[f"Shares up > {MAX_SHARE_CHANGE:g}%"] = dilution.isna() | (dilution <= MAX_SHARE_CHANGE)
+    # A margin far above its own five-year median usually means earnings at a cyclical peak,
+    # which is exactly when a commodity stock's P/E looks cheapest.
+    margin_cap = float(filters.get("max_margin_to_median") or 0)
+    if margin_cap > 0:
+        margin = pd.to_numeric(_series(results, "Margin TTM", np.nan), errors="coerce")
+        median = pd.to_numeric(_series(results, "Margin Median", np.nan), errors="coerce")
+        rules[f"Margin > {margin_cap:g}x its median"] = (
+            margin.isna() | median.isna() | (median <= 0) | (margin <= margin_cap * median)
+        )
+    # Cheap stocks often keep falling; wait until the price is back above its 200-day average.
+    if filters.get("require_uptrend"):
+        rules["Below 200-day average"] = pd.to_numeric(_series(results, "Price vs 200D", np.nan), errors="coerce") >= 0
     return pd.DataFrame(rules)
 
 
@@ -824,6 +857,19 @@ def checklist(row: dict) -> pd.DataFrame:
         ("Recent earnings growth", row["Earnings Growth TTM"] > 0, f"Latest TTM growth is {row['Earnings Growth TTM']:.1f}%"),
         ("Profitable", row["Earnings TTM"] > 0, f"Net margin is {row['Margin TTM']:.1f}%"),
     ]
+    margin_cap = DEFAULT_FILTERS["max_margin_to_median"]
+    margin, median = row.get("Margin TTM", np.nan), row.get("Margin Median", np.nan)
+    if margin_cap > 0 and pd.notna(margin) and pd.notna(median) and median > 0:
+        rows.append((
+            "Margin not at a peak", margin <= margin_cap * median,
+            f"Net margin is {margin / median:.1f}x its 5Y median of {median:.1f}% (at most {margin_cap:g}x)",
+        ))
+    if "Price vs 200D" in row:
+        trend = row["Price vs 200D"]
+        rows.append(_metric_check(
+            "Price trend turned up", trend, trend >= 0,
+            f"Price is {abs(trend):.1f}% {'above' if trend >= 0 else 'below'} its 200-day average",
+        ))
     if "ROE" in row:
         roe, dilution = row["ROE"], row["Share Change 1Y"]
         rows.append(_metric_check("Return on equity", roe, roe >= MIN_ROE, f"ROE is {roe:.1f}% (at least {MIN_ROE:g}%)"))
@@ -864,13 +910,16 @@ def detail_is_current(detail_row: dict) -> bool:
         "Potential Upside 5Y",
         "Implied Price 1Y",
         "Implied Price 5Y",
+        "Price vs 200D",
     }.issubset(detail_row)
 
 
 # ── Historical backtest of the screen ───────────────────────────────────── #
 # Once a year, rank the companies passing the screen with only the information
 # public on that day, hold the top N equally weighted for a year, and compare
-# with the JKSE index. Price returns on both sides (dividends excluded).
+# with every company the screen analyzed that year (equal weight, the fair
+# yardstick) and with the JKSE index. Holdings and the universe earn their
+# dividends (cash, not reinvested); the JKSE is a price index and does not.
 
 # Days after the period end by which IDX companies must publish: interim
 # quarters within 60 days at the latest (with a limited review), the audited
@@ -967,6 +1016,36 @@ def screen_at(inputs: dict[str, dict], as_of, screen: dict) -> pd.DataFrame:
     return ranked(apply_screen(scored, screen))
 
 
+def holding_return(data: dict, start, finish, target: float = np.nan) -> float:
+    """Percent return, after costs, of buying at ``start``'s close and selling at ``finish``'s.
+
+    Dividends with an ex-date after the purchase and up to the sale are added as cash
+    (``data["dividends"]``: date, dividend). With a finite ``target`` price the stock is
+    sold at the first close at or above it, and the money sits in cash until ``finish``.
+    """
+    prices = data["prices"]
+    start, finish = pd.Timestamp(start), pd.Timestamp(finish)
+    buy = close_on(prices, start)
+    sold_on, sell = finish, close_on(prices, finish)
+    if np.isfinite(target):
+        held = prices[(prices["date"] > start) & (prices["date"] <= finish) & (prices["close"] >= target)]
+        if not held.empty:
+            sold_on, sell = pd.Timestamp(held["date"].iloc[0]), float(held["close"].iloc[0])
+    paid = 0.0
+    dividends = data.get("dividends")
+    if dividends is not None and not dividends.empty:
+        dates = pd.to_datetime(dividends["date"])
+        paid = float(dividends.loc[(dates > start) & (dates <= sold_on), "dividend"].sum())
+    return ((sell + paid) / buy - 1) * 100 - BACKTEST_ROUND_TRIP_COST
+
+
+def median_target(row: pd.Series, buy: float) -> float:
+    """Price at which the P/E (P/B for banks) is back at its median, earnings held constant."""
+    discount = row.get("PB Discount") if row.get("Value Basis") == "P/B" else row.get("PE Discount")
+    discount = finite(discount)
+    return buy * (1 + discount / 100) if np.isfinite(discount) and discount > 0 else np.nan
+
+
 def backtest_screen(
     inputs: dict[str, dict],
     benchmark: pd.Series,
@@ -974,12 +1053,15 @@ def backtest_screen(
     top_n: int = BACKTEST_TOP_N,
     start_year: int = BACKTEST_START_YEAR,
     end=None,
+    sell_at_median: bool = False,
 ) -> dict:
     """Yearly rebalance of the screen's top ``top_n`` against the benchmark (close by date).
 
     Returns ``years`` (one row per holding period; the last may be open) and
     ``summary`` (complete years only). Without a qualifying company the
-    portfolio holds cash for the year.
+    portfolio holds cash for the year. ``universe`` is the equal-weight return
+    of every company analyzed that year. With ``sell_at_median`` a holding is
+    sold once its multiple is back at its median (see ``median_target``).
     """
     benchmark = benchmark.sort_index()
     if end is not None:
@@ -993,11 +1075,14 @@ def backtest_screen(
         screened = screen_at(inputs, start, screen)
         picks = screened[screened["Passes All"]].head(top_n) if not screened.empty else screened
         returns = {}
-        for symbol in picks["Symbol"] if not picks.empty else []:
-            prices = inputs[symbol]["prices"]
-            buy, sell = close_on(prices, start), close_on(prices, finish)
-            returns[symbol] = (sell / buy - 1) * 100 - BACKTEST_ROUND_TRIP_COST
+        for _, row in (picks.iterrows() if not picks.empty else []):
+            symbol = row["Symbol"]
+            data = inputs[symbol]
+            target = median_target(row, close_on(data["prices"], start)) if sell_at_median else np.nan
+            returns[symbol] = holding_return(data, start, finish, target)
         portfolio = float(np.mean(list(returns.values()))) if returns else 0.0
+        analyzed = [holding_return(inputs[s], start, finish) for s in screened.get("Symbol", [])]
+        universe = float(np.mean(analyzed)) if analyzed else np.nan
         index_return = float((benchmark.asof(finish) / benchmark.asof(start) - 1) * 100)
         years.append({
             "start": start.date(),
@@ -1007,16 +1092,18 @@ def backtest_screen(
             "passed": int(screened["Passes All"].sum()) if not screened.empty else 0,
             "holdings": returns,
             "portfolio": portfolio,
+            "universe": universe,
             "benchmark": index_return,
             "excess": portfolio - index_return,
         })
 
     table = pd.DataFrame(years)
     complete = table[table["complete"]] if not table.empty else table
-    summary = {"years": int(len(complete)), "top_n": top_n}
+    summary = {"years": int(len(complete)), "top_n": top_n, "returns": "total", "sell_at_median": sell_at_median}
     if not complete.empty:
         growth = (1 + complete["portfolio"] / 100).prod()
         index_growth = (1 + complete["benchmark"] / 100).prod()
+        universe_growth = (1 + complete["universe"].fillna(0) / 100).prod()
         span = len(complete)
         summary.update({
             "start": complete["start"].iloc[0].isoformat(),
@@ -1026,6 +1113,9 @@ def backtest_screen(
             "cagr": (growth ** (1 / span) - 1) * 100,
             "benchmark_cagr": (index_growth ** (1 / span) - 1) * 100,
             "beat_years": int((complete["excess"] > 0).sum()),
+            "universe_total_return": (universe_growth - 1) * 100,
+            "universe_cagr": (universe_growth ** (1 / span) - 1) * 100,
+            "beat_universe_years": int((complete["portfolio"] > complete["universe"]).sum()),
             "worst_year": float(complete["portfolio"].min()),
             "benchmark_worst_year": float(complete["benchmark"].min()),
             "avg_holdings": float(complete["holdings"].map(len).mean()),

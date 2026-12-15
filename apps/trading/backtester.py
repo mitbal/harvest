@@ -440,9 +440,16 @@ def render_candidate_card(signal: pd.Series, can_track: bool) -> None:
 def backtest_line(record: dict) -> str | None:
     if not record or not record.get("years"):
         return None
+    since = f"Backtest since {ui.day(record['start'])} {pd.Timestamp(record['start']).year}"
+    if record.get("universe_cagr") is not None:
+        return (
+            f"{since}: the top {record['top_n']} each April returned **{record['cagr']:+.1f}% a year** with "
+            f"dividends, against {record['universe_cagr']:+.1f}% for every company screened and "
+            f"{record['benchmark_cagr']:+.1f}% for the JKSE price index; ahead of the screened companies in "
+            f"{record['beat_universe_years']} of {record['years']} years."
+        )
     return (
-        f"Backtest since {ui.day(record['start'])} {pd.Timestamp(record['start']).year}: the top "
-        f"{record['top_n']} each April returned **{record['cagr']:+.1f}% a year** against "
+        f"{since}: the top {record['top_n']} each April returned **{record['cagr']:+.1f}% a year** against "
         f"{record['benchmark_cagr']:+.1f}% for the JKSE, ahead in {record['beat_years']} of {record['years']} years."
     )
 
@@ -454,19 +461,23 @@ def render_backtest(record: dict) -> None:
         return
     years["start"] = pd.to_datetime(years["start"])
     years["end"] = pd.to_datetime(years["end"])
-    growth = pd.DataFrame({
-        "date": [years["start"].iloc[0], *years["end"]],
+    total = record.get("returns") == "total" and "universe" in years
+    series = {
         "Screen": 100 * np.cumprod([1.0, *(1 + years["portfolio"] / 100)]),
         "JKSE": 100 * np.cumprod([1.0, *(1 + years["benchmark"] / 100)]),
-    }).melt("date", var_name="Series", value_name="Value")
+    }
+    if total:
+        series["All screened"] = 100 * np.cumprod([1.0, *(1 + years["universe"].fillna(0) / 100)])
+    growth = pd.DataFrame({"date": [years["start"].iloc[0], *years["end"]], **series}).melt(
+        "date", var_name="Series", value_name="Value")
     chart = (
         alt.Chart(growth)
         .mark_line(point=True, strokeWidth=2)
         .encode(
             x=alt.X("date:T", title=None),
             y=alt.Y("Value:Q", title="Growth of 100", scale=alt.Scale(zero=False)),
-            color=alt.Color("Series:N", scale=alt.Scale(domain=["Screen", "JKSE"],
-                                                        range=[cs.CHART_PRIMARY, cs.CHART_AMBER]),
+            color=alt.Color("Series:N", scale=alt.Scale(domain=list(series),
+                                                        range=[cs.CHART_PRIMARY, cs.CHART_AMBER, cs.CHART_NEUTRAL][:len(series)]),
                             legend=alt.Legend(title=None, orient="top")),
             tooltip=["date:T", "Series:N", alt.Tooltip("Value:Q", format=".1f")],
         )
@@ -478,6 +489,7 @@ def render_backtest(record: dict) -> None:
         "Held from": years["start"].dt.date,
         "To": years["end"].dt.date,
         "Screen": years["portfolio"],
+        **({"All screened": years["universe"]} if total else {}),
         "JKSE": years["benchmark"],
         "Picks": years["holdings"].map(lambda h: [ui.short(s) for s in h] if h else ["cash"]),
     })
@@ -486,14 +498,19 @@ def render_backtest(record: dict) -> None:
         column_config={
             "Picks": st.column_config.ListColumn("Picks"),
             "Screen": st.column_config.NumberColumn("Screen", format="%+.1f%%"),
+            "All screened": st.column_config.NumberColumn("All screened", format="%+.1f%%"),
             "JKSE": st.column_config.NumberColumn("JKSE", format="%+.1f%%"),
         },
     )
     open_year = "" if years["complete"].iloc[-1] else " The last row is the current year, still open."
+    costs = record.get("costs_pct", pos.BACKTEST_ROUND_TRIP_COST)
+    returns = (
+        f"returns after {costs:g}% costs a year, dividends included as cash for the screen and for every company "
+        f"screened that year (All screened); the JKSE is a price index, so it excludes them"
+        if total else f"price returns after {costs:g}% costs a year; dividends are excluded on both sides"
+    )
     st.caption(
-        f"Equal weight, rebalanced on the first session in April, price returns after "
-        f"{record.get('costs_pct', pos.BACKTEST_ROUND_TRIP_COST):g}% costs a year; dividends are excluded on both "
-        f"sides. Each year uses only statements already public: {pos.INTERIM_LAG_DAYS} days after a quarter "
+        f"Equal weight, rebalanced on the first session in April, {returns}. Each year uses only statements already public: {pos.INTERIM_LAG_DAYS} days after a quarter "
         f"ends, {pos.ANNUAL_LAG_DAYS} after the year ends. Companies that have since delisted are missing, which "
         f"flatters the result.{open_year}"
     )
@@ -690,7 +707,8 @@ with st.form("fundamental_screen"):
         "Require P/E and P/S discounts", value=True,
         help="Both multiples must be below their historical medians (P/E and P/B for banks).",
     )
-    require_quality = st.checkbox(
+    quality_cols = st.columns([2, 1, 1])
+    require_quality = quality_cols[0].checkbox(
         "Require quality checks", value=True,
         help=(
             f"Debt at most {pos.MAX_DEBT_TO_EQUITY:g}x equity, interest covered {pos.MIN_INTEREST_COVERAGE:g}x, "
@@ -698,6 +716,16 @@ with st.form("fundamental_screen"):
             f"ROE at least {pos.MIN_ROE:g}% and shares up at most {pos.MAX_SHARE_CHANGE:g}% in a year. "
             "Banks only need the ROE and share count checks."
         ),
+    )
+    max_margin_to_median = quality_cols[1].number_input(
+        "Max margin vs 5Y median (x)", min_value=0.0, max_value=5.0,
+        value=float(pos.DEFAULT_FILTERS["max_margin_to_median"]), step=0.25,
+        help="Skip companies whose net margin is this many times its five-year median: earnings at a "
+             "cyclical peak make the P/E look cheapest just before it falls. 0 turns the rule off.",
+    )
+    require_uptrend = quality_cols[2].checkbox(
+        "Require price above 200-day average", value=bool(pos.DEFAULT_FILTERS["require_uptrend"]),
+        help="Cheap stocks often keep falling; wait until the price is back above its 200-day average.",
     )
     submitted = st.form_submit_button(
         "Run fundamental screen", type="primary", disabled=universe.empty, width="stretch"
@@ -731,6 +759,8 @@ if submitted:
                 "require_recent_growth": bool(require_recent_growth),
                 "require_both_discounts": bool(require_both_discounts),
                 "require_quality": bool(require_quality),
+                "max_margin_to_median": float(max_margin_to_median),
+                "require_uptrend": bool(require_uptrend),
             },
             "requested": len(selected_profiles),
         }

@@ -448,8 +448,13 @@ LONG_TERM_BASE_MAX = 400
 LONG_TERM_PRICE_START = "2010-01-01"
 
 
-def long_term_inputs(profiles: pd.DataFrame, histories: dict[str, pd.DataFrame]) -> tuple[dict, dict]:
-    """Backtest inputs per symbol, plus the symbols whose statements could not be fetched."""
+def long_term_inputs(
+    profiles: pd.DataFrame, histories: dict[str, pd.DataFrame], dividends: Optional[dict] = None,
+) -> tuple[dict, dict]:
+    """Backtest inputs per symbol, plus the symbols whose statements could not be fetched.
+
+    ``dividends`` (ex-dates and amounts by symbol) lets the backtest count total returns.
+    """
     def fetch(symbol: str) -> dict:
         financials, statements = trading_data.load_long_term_fundamentals(symbol)
         return {"financials": financials, "statements": statements}
@@ -467,6 +472,7 @@ def long_term_inputs(profiles: pd.DataFrame, histories: dict[str, pd.DataFrame])
                 continue
             inputs[symbol] = {
                 "prices": histories[symbol],
+                "dividends": (dividends or {}).get(symbol),
                 "profile": profiles.loc[symbol, ["companyName", "sector", "industry"]].to_dict(),
                 **fundamentals,
             }
@@ -484,6 +490,7 @@ def long_term_record(result: dict) -> dict:
             "passed": int(row["passed"]),
             "holdings": row["holdings"],
             "portfolio": row["portfolio"],
+            "universe": None if pd.isna(row["universe"]) else row["universe"],
             "benchmark": row["benchmark"],
         }
         for _, row in result["years"].iterrows()
@@ -509,7 +516,7 @@ def long_term(client, as_of=None) -> dict:
         base = pos.select_universe(universe, LONG_TERM_BASE_MIN_CAP, LONG_TERM_BASE_MAX)
         histories = trading_data.load_price_histories(base.index.tolist(), LONG_TERM_PRICE_START)
         histories = {symbol: frame[frame["date"] <= as_of] for symbol, frame in histories.items()}
-        inputs, failed = long_term_inputs(base, histories)
+        inputs, failed = long_term_inputs(base, histories, trading_data.load_dividend_events(client))
         benchmark = trading_data.load_jkse_index()["close"]
         result = pos.backtest_screen(
             inputs, benchmark[benchmark.index <= as_of], screen, start_year=pos.BACKTEST_START_YEAR,

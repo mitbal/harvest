@@ -135,6 +135,7 @@ def _screen_frame(**overrides):
         "Earnings Growth TTM": 4.0, "PE Discount": 10.0, "PS Discount": 10.0, "Score": 70.0,
         "Value Basis": "P/S", "PB Discount": -5.0, "Debt to Equity": 0.5, "Interest Coverage": 8.0,
         "Cash Conversion": 110.0, "ROE": 15.0, "Share Change 1Y": 0.0, "Quality Data": True,
+        "Margin TTM": 10.0, "Margin Median": 10.0, "Price vs 200D": 5.0,
     }
     return pd.DataFrame([{**row, **overrides}])
 
@@ -544,3 +545,61 @@ def test_median_comparison_measures_the_gap_from_the_median():
 
     assert pos.median_comparison(discount, "P/E") == "P/E is 44.1% below its median"
     assert pos.median_comparison((10 / 12.5 - 1) * 100, "P/S") == "P/S is 25.0% above its median"
+
+
+def test_price_trend_compares_the_close_with_its_200_day_average():
+    dates = pd.bdate_range("2025-01-01", periods=300)
+    prices = pd.DataFrame({"date": dates, "close": np.r_[np.full(250, 100.0), np.full(50, 120.0)]})
+
+    trend = pos.price_trend(prices)
+
+    assert trend["Price vs 200D"] == pytest.approx((120 / ((150 * 100 + 50 * 120) / 200) - 1) * 100)
+    assert trend["Return 6M"] == pytest.approx(20.0)
+    assert np.isnan(pos.price_trend(prices.head(100))["Price vs 200D"])
+
+
+def test_margin_and_trend_rules_are_on_by_default_and_can_be_turned_off():
+    peak = _screen_frame(**{"Margin TTM": 30.0, "Margin Median": 10.0, "Price vs 200D": -8.0})
+
+    screened = pos.apply_screen(peak, pos.DEFAULT_FILTERS)
+    assert screened["Failed Rules"].iloc[0] == "Margin > 1.5x its median, Below 200-day average"
+    off = {**pos.DEFAULT_FILTERS, "max_margin_to_median": 0.0, "require_uptrend": False}
+    assert bool(pos.apply_screen(peak, off)["Passes All"].iloc[0])
+    steady = _screen_frame(**{"Margin TTM": 12.0, "Margin Median": 10.0, "Price vs 200D": 3.0})
+    assert bool(pos.apply_screen(steady, pos.DEFAULT_FILTERS)["Passes All"].iloc[0])
+    # Without enough history for a 200-day average the trend rule fails.
+    assert not pos.apply_screen(_screen_frame(**{"Price vs 200D": np.nan}), pos.DEFAULT_FILTERS)["Passes All"].iloc[0]
+
+
+def test_checklist_flags_a_peak_margin_and_a_falling_price():
+    row = pos.analyze_frames("TEST.JK", PROFILE, make_prices(), make_financials(), 5)
+    status = pos.checklist({**row, "Margin TTM": 30.0, "Margin Median": 10.0, "Price vs 200D": -4.0}).set_index("Test")["Status"]
+
+    assert status["Margin not at a peak"] == "Review"
+    assert status["Price trend turned up"] == "Review"
+    assert pos.checklist(row).set_index("Test").loc["Price trend turned up", "Status"] == "Pass"
+
+
+def test_holding_return_adds_dividends_and_can_sell_at_a_target():
+    dates = pd.bdate_range("2024-04-01", "2025-04-01")
+    closes = np.linspace(100.0, 130.0, len(dates))
+    data = {
+        "prices": pd.DataFrame({"date": dates, "close": closes}),
+        # One ex-date inside the year, one on the purchase day (not earned) and one after.
+        "dividends": pd.DataFrame({"date": pd.to_datetime(["2024-04-01", "2024-10-01", "2025-06-01"]),
+                                   "dividend": [9.0, 5.0, 9.0]}),
+    }
+    start, finish = dates[0], dates[-1]
+
+    assert pos.holding_return(data, start, finish) == pytest.approx((130 + 5) / 100 * 100 - 100 - 0.4)
+    first_hit = dates[np.argmax(closes >= 110.0)]
+    sold = pos.holding_return(data, start, finish, target=110.0)
+    expected_paid = 5.0 if first_hit >= pd.Timestamp("2024-10-01") else 0.0
+    assert sold == pytest.approx((closes[closes >= 110.0][0] + expected_paid) / 100 * 100 - 100 - 0.4)
+
+
+def test_median_target_uses_the_multiple_the_company_is_valued_on():
+    assert pos.median_target(pd.Series({"Value Basis": "P/S", "PE Discount": 25.0}), 1000.0) == pytest.approx(1250.0)
+    assert pos.median_target(pd.Series({"Value Basis": "P/B", "PE Discount": 25.0, "PB Discount": 10.0}),
+                             1000.0) == pytest.approx(1100.0)
+    assert np.isnan(pos.median_target(pd.Series({"Value Basis": "P/S", "PE Discount": -5.0}), 1000.0))
