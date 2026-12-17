@@ -210,6 +210,15 @@ def test_read_signals_defaults_to_latest_day_and_reads_history(client):
     assert ts.read_signals(client, 'swing').empty
 
 
+def test_latest_status_date_finds_the_last_day_with_a_plan(client):
+    ts.write_signals(client, 'swing', '2026-10-01', [_signal('ASII.JK')])
+    ts.write_signals(client, 'swing', '2026-10-02', [_signal('BBRI.JK', 'opening_soon')])
+
+    assert ts.latest_status_date(client, 'swing', 'actionable') == datetime.date(2026, 10, 1)
+    assert ts.latest_status_date(client, 'swing', 'opening_soon') == datetime.date(2026, 10, 2)
+    assert ts.latest_status_date(client, 'dividend_play', 'actionable') is None
+
+
 def test_rerunning_a_day_replaces_only_that_day(client):
     ts.write_signals(client, 'dividend_play', '2026-10-02', [_signal('ASII.JK'), _signal('BBRI.JK')])
     ts.write_signals(client, 'dividend_play', '2026-10-05', [_signal('BBRI.JK'), _signal('TLKM.JK')])

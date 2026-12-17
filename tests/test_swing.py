@@ -780,6 +780,29 @@ def test_market_selloff_is_a_limit_entry_strategy():
     assert not sw.is_near_setup(sw.STRATEGY_MARKET_SELLOFF, 1.0, (1.5, 2.5, 1.0, 14), 5.0)
 
 
+def test_next_trigger_for_a_panic_dip_measures_from_the_close_it_rolls_to():
+    close = _closes([1100.0, 1050.0, 1000.0, 980.0])
+
+    one_day = sw.next_trigger(sw.STRATEGY_PANIC_DIP, close, (1, 4.0, 1.0, 14))
+    three_days = sw.next_trigger(sw.STRATEGY_PANIC_DIP, close, (3, 8.0, 1.0, 14))
+
+    assert one_day == {"close": 940.0}      # 980 less 4%, on the Rp 5 grid
+    assert three_days == {"close": 965.0}   # next session's 3-day drop starts at 1,050: 966 rounds down
+    assert sw.next_trigger(sw.STRATEGY_PANIC_DIP, close, (10, 8.0, 1.0, 14)) is None
+
+
+def test_next_trigger_for_a_market_selloff_needs_the_stock_and_the_index():
+    close = _closes([1000.0, 990.0])
+    index = _closes([7000.0, 7100.0])
+
+    trigger = sw.next_trigger(sw.STRATEGY_MARKET_SELLOFF, close, (1.5, 2.5, 1.0, 14), index)
+
+    assert trigger["close"] == 965.0         # 990 less 2.5% is 965.25
+    assert trigger["index_close"] == pytest.approx(7100 * 0.985)
+    assert sw.next_trigger(sw.STRATEGY_MARKET_SELLOFF, close, (1.5, 2.5, 1.0, 14), None) is None
+    assert sw.next_trigger(sw.STRATEGY_REGIME_RSI, close, (14, 30.0, 50.0, 45.0)) is None
+
+
 def test_limit_execution_is_a_tick_rounded_atr_below_the_close():
     bars = _ohlcv(np.full(30, 1000.0))  # true range 2% of the close every day
     limit, atr = sw.limit_execution(bars, sw.STRATEGY_PANIC_DIP, 1.5, 14)

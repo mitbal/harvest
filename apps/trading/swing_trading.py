@@ -363,6 +363,7 @@ def _load_published() -> dict:
         'search': store.latest_run(client, 'swing', 'optimize'),
         'setups': store.read_setups(client, 'swing'),
         'stale': store.is_stale(client, 'swing'),
+        'last_plan': store.latest_status_date(client, 'swing', 'actionable'),
     }
 
 
@@ -519,6 +520,109 @@ def render_no_setup(search: dict | None) -> None:
     st.caption('Signals appear here automatically when a setup passes. The Lab has the full research.')
 
 
+DIP_STRATEGIES = (sw.STRATEGY_PANIC_DIP, sw.STRATEGY_MARKET_SELLOFF)
+
+
+def _plan_frequency(entry_days: int, start, end) -> str:
+    """How often the playbook bought in the walk-forward test, as '~2/month' or '~1 per 3 months'."""
+    months = max((pd.Timestamp(end) - pd.Timestamp(start)).days / 30.44, 1.0)
+    per_month = entry_days / months
+    if per_month >= 1.5:
+        return f'~{per_month:.0f}/month'
+    if per_month >= 0.75:
+        return '~1/month'
+    return f'~1 per {round(1 / per_month)} months' if per_month > 0 else 'Never'
+
+
+def render_quiet_day(run: dict, search: dict | None, last_plan) -> None:
+    """Empty state for a session without a plan: today's market, how often the playbook buys, the last plan."""
+    run_stats = run.get('stats') or {}
+    market = run_stats.get('market') or {}
+    names = run_stats.get('playbook') or []
+    as_of = pd.Timestamp(run['as_of']).date()
+    why = ('These strategies only buy after a sharp drop, so most sessions have no plan: on those days, '
+           'holding cash is the plan.' if names and all(name in DIP_STRATEGIES for name in names) else
+           'The published strategies only buy on the sessions their setup fires, so many sessions have no plan.')
+    shortlist = run_stats.get('shortlist')
+    ui.empty_state(
+        'No plan for the next session',
+        f"None of the {shortlist} shortlist stocks fired {', '.join(names) or 'a published setup'} at the "
+        f"{ui.day(as_of)} close. {why}" if shortlist else why,
+        'savings',
+    )
+
+    tiles = []
+    if market.get('regime'):
+        share = market.get('share_down_3pct')
+        tiles.append(('Market', ui.esc(str(market['regime']).title()),
+                      f'{share:.0f}% of the shortlist fell 3%+' if share is not None else ''))
+    if last_plan is not None:
+        sessions = len(store.idx_trading_days(last_plan + datetime.timedelta(days=1), as_of))
+        tiles.append(('Last plan', ui.esc(ui.day(last_plan)),
+                      'the latest session' if sessions == 0 else f"{sessions} session{'s' if sessions != 1 else ''} ago"))
+    else:
+        tiles.append(('Last plan', 'None yet', ''))
+    stats = (search or {}).get('stats') or {}
+    start, end = stats.get('holdout_from'), (search or {}).get('as_of')
+    entry_days = stats.get('playbook_entry_days')
+    if entry_days is not None and start and end:
+        tiles.append(('How often', ui.esc(_plan_frequency(entry_days, start, end)), 'sessions with a plan, in testing'))
+    account = ((stats.get('portfolio') or {}).get('stats')) or {}
+    invested = account.get('avg_invested_pct')
+    if invested is not None:
+        tiles.append(('In cash', f'{100 - invested:.0f}%', 'of the money, on average'))
+    ui.render(ui.cells(tiles))
+
+    if start and end and account.get('cagr') is not None:
+        sessions = len(store.idx_trading_days(start, end))
+        bought = f'bought on {entry_days} of {sessions} sessions and ' if entry_days is not None else ''
+        benchmark = (account.get('benchmark') or {}).get('cagr')
+        versus = f" against {benchmark:+.1f}% for the JKSE" if benchmark is not None else ''
+        st.caption(
+            f"In the walk-forward test from {pd.Timestamp(start):%-d %b %Y} to {pd.Timestamp(end):%-d %b %Y} "
+            f"the published strategies {bought}kept {100 - invested:.0f}% of the account in cash on average, "
+            f"returning {account['cagr']:+.1f}% a year{versus}. Plans appear here on the sessions a setup fires."
+        )
+
+
+def _watch_note(trigger: dict | None) -> str | None:
+    """'≤ 4,310 (−3.2%)': the close that fires the setup and its move from the latest close."""
+    if not trigger or trigger.get('close') is None:
+        return None
+    change = trigger.get('change_pct')
+    return f"≤ {trigger['close']:,.0f}" + (f" ({change:+.1f}%)" if change is not None else '')
+
+
+def _watch_rule(strategy: str, group: pd.DataFrame) -> str:
+    """What the next close has to do for a group of watch entries to become plans."""
+    params = group['detail'].iloc[0].get('params') or {}
+    triggers = [d.get('trigger') for d in group['detail'] if d.get('trigger')]
+    if strategy == sw.STRATEGY_PANIC_DIP and triggers:
+        return (f"**{strategy}** fires if the stock closes at or below the price shown next session. The plan is then "
+                f"a limit buy about {params.get('param_c', 1):g} ATR below that close.")
+    if strategy == sw.STRATEGY_MARKET_SELLOFF and triggers:
+        index_close = next((t['index_close'] for t in triggers if t.get('index_close') is not None), None)
+        market = (f" and the JKSE closes at or below {index_close:,.0f} (down {params.get('param_a', 0):g}%)"
+                  if index_close is not None else ' and the JKSE falls with it')
+        return (f"**{strategy}** fires if the stock closes at or below the price shown{market}. "
+                'The plan is then a limit buy below that close.')
+    return f"**{strategy or 'Setup'}**: close to its trigger; checked again after the next close."
+
+
+def render_watch(watch: pd.DataFrame) -> None:
+    """Close-to-setup stocks by strategy, closest first, each with the close that would fire it."""
+    watch = watch.copy()
+    watch['strategy'] = watch['detail'].map(lambda d: (d.get('params') or {}).get('strategy_type') or '')
+    watch['closeness'] = watch['detail'].map(
+        lambda d: (d.get('trigger') or {}).get('change_pct')).astype(float).fillna(-np.inf)
+    watch = watch.sort_values('closeness', ascending=False)
+    for strategy, group in watch.groupby('strategy', sort=False):
+        st.caption(_watch_rule(strategy, group))
+        notes = {symbol: note for symbol, note in zip(group['symbol'], group['detail'].map(
+            lambda d: _watch_note(d.get('trigger')))) if note}
+        ui.tickers(group['symbol'], notes)
+
+
 def render_search_families(search: dict | None) -> None:
     """Every strategy's walk-forward record from the last weekly search, published or not."""
     stats = (search or {}).get('stats') or {}
@@ -604,10 +708,14 @@ def render_today(access: bool) -> None:
                     render_signal_card(signal, settings, can_track=access)
         if not access and len(actionable) > 1:
             ui.unlock_prompt(list(actionable['symbol'].iloc[1:]))
+    elif 'global' in published['setups']:
+        render_quiet_day(run, published['search'], published.get('last_plan'))
     if not watch.empty:
-        ui.section('Close to a setup', len(watch), 'Could trigger after the next close')
+        cut = int((run.get('stats') or {}).get('watch_cut') or 0)
+        ui.section('Close to a setup', len(watch),
+                   f'Closest {len(watch)} of {len(watch) + cut}' if cut else 'Could trigger after the next close')
         if access:
-            ui.tickers(watch['symbol'])
+            render_watch(watch)
         else:
             # Free visitors get the count in the header, never which stocks: the names are the signal.
             ui.locked_note('Supporters see which stocks are close to a setup.', 'watch')

@@ -554,6 +554,45 @@ def test_rank_plans_keeps_the_best_few_and_the_watch_list():
     assert cut == 2
 
 
+def test_swing_watch_entry_carries_the_close_that_fires_it():
+    bars = _swing_bars(np.r_[np.full(60, 1000.0), 970.0])  # down 3%: most of the 4% the setup needs
+    regime = pd.Series("bear", index=bars.index)
+
+    signal = trading_scan.swing_signal(
+        "TEST.JK", bars, regime, PANIC_SETUP, "global", {}, {}, AS_OF, bars["close"], pd.Series(dtype=float),
+    )
+
+    trigger = signal["detail"]["trigger"]
+    atr = sw.average_true_range_pct(bars, 14).iloc[-1]
+    assert signal["status"] == "opening_soon" and signal["entry_price"] is None
+    assert trigger["close"] == 930.0  # 970 less 4% is 931.2, on the Rp 5 grid
+    assert trigger["change_pct"] == pytest.approx((930 / 970 - 1) * 100)
+    assert trigger["limit"] == sw.round_to_tick(930 * (1 - atr / 100), "down")
+
+
+def test_swing_watch_skips_a_trigger_below_the_auto_reject_floor():
+    deep = {**PANIC_SETUP, "param_a": 3.0, "param_b": 30.0}
+    bars = _swing_bars(np.r_[np.full(60, 1000.0), 760.0, 750.0, 740.0])  # down 26% in 3 sessions, needs 30%
+    regime = pd.Series("bear", index=bars.index)
+
+    # The big fall rolls out of the window: firing next session needs 530 (760 less 30%), below the floor at 630.
+    assert trading_scan.swing_signal(
+        "TEST.JK", bars, regime, deep, "global", {}, {}, AS_OF, bars["close"], pd.Series(dtype=float),
+    ) is None
+
+
+def test_rank_watch_puts_the_closest_first_and_caps_the_list():
+    def watch(symbol, change):
+        trigger = {"close": 100.0, "change_pct": change} if change is not None else None
+        return {"symbol": symbol, "status": "opening_soon", "detail": {"trigger": trigger}}
+    entries = [watch("FAR", -4.0), watch("OLD", None), watch("NEAR", -0.5), watch("MID", -2.0)]
+
+    kept, cut = trading_scan.rank_watch(entries, limit=3)
+
+    assert [s["symbol"] for s in kept] == ["NEAR", "MID", "FAR"]
+    assert cut == 1
+
+
 def test_swing_scan_draws_plans_from_the_whole_playbook():
     client = FakeSupabase()
     store.write_setups(client, "swing", [

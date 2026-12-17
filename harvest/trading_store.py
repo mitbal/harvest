@@ -238,6 +238,17 @@ def latest_signal_date(client, tool: str) -> Optional[datetime.date]:
     return _to_date(rows[0]['as_of']) if rows else None
 
 
+def latest_status_date(client, tool: str, status: str) -> Optional[datetime.date]:
+    """The latest day with a signal of ``status`` (say, the last day with a plan)."""
+    _check(tool, TOOLS, 'tool')
+    _check(status, SIGNAL_STATUSES, 'status')
+    rows = (
+        client.table('trading_signals').select('as_of').eq('tool', tool).eq('status', status)
+        .order('as_of', desc=True).limit(1).execute().data
+    )
+    return _to_date(rows[0]['as_of']) if rows else None
+
+
 def write_signals(client, tool: str, as_of, signals: list[dict]) -> int:
     """Publish the signals of one scan day; returns the number written.
 

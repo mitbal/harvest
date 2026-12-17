@@ -426,6 +426,9 @@ def swing(client, as_of=None, preset: str = SWING_PRESET) -> dict:
             "families": [sw.family_summary(family, combos) for family in scored],
             "stock_setups": len(stock_setups),
             "required_stock_t_stat": round(sw.required_t_stat(len(combos)), 2),
+            # Sessions the published playbook bought on in the walk-forward: how often plans appear.
+            "playbook_entry_days": (int(pd.to_datetime(offered["entry_date"]).dt.normalize().nunique())
+                                    if families else 0),
             "portfolio": portfolio,
             "duration_seconds": round(time.monotonic() - started, 1),
         }

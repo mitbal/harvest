@@ -1758,6 +1758,39 @@ def is_near_setup(
     return indicator <= proximity
 
 
+def next_trigger(
+    strategy_type: str,
+    close: pd.Series,
+    params: tuple[float, ...],
+    benchmark_close: pd.Series | None = None,
+) -> dict | None:
+    """The next session's close that would fire a setup set off by a price drop.
+
+    ``close`` and ``benchmark_close`` end at the latest session. Returns
+    ``{'close': ...}`` rounded down to the IDX tick grid (the setup fires at or
+    below it); Market Sell-off also gives ``index_close``, the JKSE close it
+    needs. None for families whose trigger isn't a single price.
+    """
+    param_a, param_b, _, _ = params
+    close = close.dropna()
+    if strategy_type == STRATEGY_PANIC_DIP:
+        lookback = int(param_a)
+        if lookback < 1 or len(close) < lookback:
+            return None
+        # The next session's drop is measured from the close ``lookback`` sessions before it.
+        base = float(close.iloc[-lookback])
+        return {'close': round_to_tick(base * (1 - float(param_b) / 100), 'down')}
+    if strategy_type == STRATEGY_MARKET_SELLOFF:
+        index = benchmark_close.dropna() if benchmark_close is not None else pd.Series(dtype=float)
+        if close.empty or index.empty:
+            return None
+        return {
+            'close': round_to_tick(float(close.iloc[-1]) * (1 - float(param_b) / 100), 'down'),
+            'index_close': float(index.iloc[-1]) * (1 - float(param_a) / 100),
+        }
+    return None
+
+
 # ── Shortlist, published setups and price adjustment (page and pipeline) ─── #
 
 BLUE_CHIPS = [

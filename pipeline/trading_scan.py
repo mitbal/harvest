@@ -247,8 +247,36 @@ SWING_WATCH_PROXIMITY = 5.0
 SWING_HISTORY_DAYS = 500
 # Plans published per session, best first; a market-wide sell-off can fire a hundred.
 MAX_SWING_PLANS = 5
+# Watch-list entries published per session, closest to firing first.
+MAX_SWING_WATCH = 10
 # A day counts as a market-wide flush when at least this share of the shortlist fell 3% or more.
 FLUSH_SHARE_PCT = 10.0
+
+
+def watch_trigger(trigger: dict, close: float, params: list, atr_pct: Optional[float]) -> dict:
+    """A watch entry's trigger as stored: the firing close, its move from today, and the limit it would set.
+
+    The limit uses today's ATR, so it is approximate: a sharp fall widens the ATR.
+    """
+    out = {"close": _finite(trigger["close"]), "change_pct": _finite((trigger["close"] / close - 1) * 100)}
+    if trigger.get("index_close") is not None:
+        out["index_close"] = _finite(trigger["index_close"])
+    if atr_pct is not None:
+        out["limit"] = _finite(sw.round_to_tick(trigger["close"] * (1 - float(params[2]) * atr_pct / 100), "down"))
+    return out
+
+
+def rank_watch(watch: list[dict], limit: int = MAX_SWING_WATCH) -> tuple[list[dict], int]:
+    """The ``limit`` watch entries closest to firing, plus how many were cut.
+
+    Entries with a trigger price come first, smallest move needed first; the
+    rest keep their order.
+    """
+    def closeness(signal):
+        change = (signal["detail"].get("trigger") or {}).get("change_pct")
+        return (0, -change) if change is not None else (1, 0)
+    ranked = sorted(watch, key=closeness)
+    return ranked[:limit], max(len(ranked) - limit, 0)
 
 
 def swing_signal(
@@ -308,6 +336,17 @@ def swing_signal(
             return None
         reference = float(limit.iloc[-1])
         stop_pct, target_pct = setup["stop_loss"] * atr_pct, setup["profit_target"] * atr_pct
+    trigger = None
+    if status == "opening_soon":
+        # A watch entry says the close that would fire the setup; one that can't fire next session is dropped.
+        if execution is not None and not bool(sw.tradable_for_limit_entry(bars["close"], bars).iloc[-1]):
+            return None
+        index = benchmark[benchmark.index <= as_of] if benchmark is not None else None
+        trigger = sw.next_trigger(setup["strategy_type"], bars["close"], tuple(params), index)
+        if trigger is not None:
+            if trigger["close"] < floor:
+                return None
+            trigger = watch_trigger(trigger, close, params, atr_pct if execution is not None else None)
     stop = sw.round_to_tick(reference * (1 - stop_pct / 100), "down") if stop_pct > 0 else None
     target = sw.round_to_tick(reference * (1 + target_pct / 100), "down") if target_pct > 0 else None
     trades = int(holdout.get("trades") or 0)
@@ -326,6 +365,7 @@ def swing_signal(
         "atr_pct": _finite(atr_pct) if atr_pct is not None else None,
         "max_hold": int(setup["max_hold"]),
         "indicator": _finite(indicator_now) if np.isfinite(indicator_now) else None,
+        "trigger": trigger,
         "regime": str(aligned.iloc[-1]),
         "price_limits": {"floor": floor, "ceiling": ceiling},
         "stop_below_floor": bool(stop is not None and stop < floor),
@@ -447,14 +487,19 @@ def swing(client, as_of=None) -> dict:
                     found.append(signal)
                     if signal["status"] == "actionable":
                         break
-            # The first setup that fired, else the first one close to firing.
-            signal = next((s for s in found if s["status"] == "actionable"), found[0] if found else None)
+            # The first setup that fired, else the one closest to firing.
+            signal = next((s for s in found if s["status"] == "actionable"), None)
+            if signal is None and found:
+                signal = rank_watch(found, limit=1)[0][0]
             if signal is None:
                 counts["not_signalled"] += 1
             else:
                 signals.append(signal)
 
         signals, cut = rank_plans(signals, order)
+        plans = [s for s in signals if s["status"] == "actionable"]
+        watch, watch_cut = rank_watch([s for s in signals if s["status"] != "actionable"])
+        signals = plans + watch
         store.write_signals(client, "swing", as_of, signals)
         stats = {
             "as_of": as_of.date().isoformat(),
@@ -465,6 +510,7 @@ def swing(client, as_of=None) -> dict:
             "actionable": sum(s["status"] == "actionable" for s in signals),
             "actionable_cut": cut,
             "watch": sum(s["status"] == "opening_soon" for s in signals),
+            "watch_cut": watch_cut,
             "market": market,
             **counts,
             "duration_seconds": round(time.monotonic() - started, 1),
