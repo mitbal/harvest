@@ -3,7 +3,7 @@ const { test, expect } = require('@playwright/test');
 const publicPages = [
   { path: '/stock_picker', heading: 'Dividend Ranking' },
   { path: '/calendar', heading: /Dividend Calendar/ },
-  { path: '/best_timing', heading: 'Best Timing' },
+  { path: '/best_timing', heading: 'Dividend Timing' },
   { path: '/porto_overview', heading: 'Portfolio Analytics' },
   { path: '/simulator', heading: 'Compounding Simulator' },
   { path: '/market_watch', heading: 'Market Heatmap' },

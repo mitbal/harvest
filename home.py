@@ -2028,7 +2028,7 @@ st.html(
                     <figure>
                         <img
                             src="{timing_preview}"
-                            alt="Best Timing analysis with monthly price patterns and the distribution of days before the ex-date"
+                            alt="Dividend Timing analysis with monthly price patterns and the distribution of days before the ex-date"
                             loading="lazy"
                             decoding="async"
                         >
@@ -2065,6 +2065,10 @@ st.html(
                         <strong>Calendar</strong>
                         <span>Full year, single month and monthly tables of payouts for JKSE or the S&amp;P 500.</span>
                     </a>
+                    <a class="pd-tool-link" href="./best_timing" target="_self">
+                        <strong>Timing</strong>
+                        <span>Seasonality, pre-ex-date patterns, and recovery after the payout.</span>
+                    </a>
                     <a class="pd-tool-link" href="./porto_overview" target="_self">
                         <strong>Portfolio</strong>
                         <span>Income, yield on cost, your income goal, sectors and an allocation map.</span>
@@ -2084,10 +2088,6 @@ st.html(
                     <a class="pd-tool-link" href="./stock_comparison" target="_self">
                         <strong>Comparison</strong>
                         <span>Compare 2–5 stocks on income, quality, growth and total return, or start from a preset group.</span>
-                    </a>
-                    <a class="pd-tool-link" href="./best_timing" target="_self">
-                        <strong>Best Timing</strong>
-                        <span>Seasonality, pre-ex-date patterns, and recovery after the payout.</span>
                     </a>
                 </div>
 

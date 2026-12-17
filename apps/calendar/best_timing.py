@@ -22,10 +22,10 @@ from harvest.utils import setup_logging
 
 current_year = datetime.today().year
 
-st.set_page_config(page_title='Best Timing - Panen Dividen')
+st.set_page_config(page_title='Dividend Timing - Panen Dividen')
 hp.enable_chart_theme()
 
-ui.page_title('Best Timing',
+ui.page_title('Dividend Timing',
               'When to buy before the ex-date, and how long prices take to recover after it.')
 
 # URL params keep the view shareable: ?market=jkse|sp500&start=YYYY&end=YYYY&sector=<name>

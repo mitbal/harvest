@@ -33,7 +33,7 @@ page_simulator = st.Page('apps/simulator/simulator.py', title='Simulator', icon=
 
 page_market_watch = st.Page('apps/screener/market_watch.py', title='Heatmap', icon='📡')
 page_comparison = st.Page('apps/screener/stock_comparison.py', title='Comparison', icon='⚖️')
-page_best_timing = st.Page('apps/calendar/best_timing.py', title='Best Timing', icon='🎯')
+page_best_timing = st.Page('apps/calendar/best_timing.py', title='Timing', icon='🎯', url_path='best_timing')
 
 # page_market_animation = st.Page('apps/screener/market_watch_animation.py', title='Market Animation', icon='📽️')
 # page_history = st.Page('apps/history/history_overview.py', title='Historical Breakdown', icon='🧭')
@@ -55,6 +55,7 @@ pages = st.navigation(
         'Home': [page_home],
         'Dividend': [page_screener,
                  page_calendar,
+                 page_best_timing,
                 #  page_market_watch,
                 #  page_market_animation,
                 #  page_comparison,
@@ -65,7 +66,6 @@ pages = st.navigation(
             [
                 page_market_watch,
                 page_comparison,
-                page_best_timing,
             ],
         'Trading': [
                 page_my_trades,
