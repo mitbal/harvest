@@ -24,3 +24,7 @@ streamlit_lottie==0.0.5
 streamlit-echarts5==1.0.0
 python-json-logger==4.1.0
 st-supabase-connection==2.1.3
+# st-supabase-connection leaves supabase unpinned and a Railway build pulled the 3.0 alphas, whose postgrest
+# drops SyncFilterRequestBuilder and breaks the import. Keep these on the 2.x line.
+supabase==2.34.3
+postgrest==2.34.3
