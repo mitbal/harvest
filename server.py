@@ -58,6 +58,20 @@ async def robots_txt(request):
     return FileResponse(STATIC_DIR / 'robots.txt', media_type='text/plain', headers=_CACHE_HEADERS)
 
 
+# Search engines fetch the site icon from the domain itself; Streamlit's own /favicon.png is its default logo.
+_ICON_FILES = {
+    '/favicon.ico': ('favicon.ico', 'image/x-icon'),
+    '/favicon-48.png': ('favicon-48.png', 'image/png'),
+    '/favicon-512.png': ('favicon-512.png', 'image/png'),
+    '/apple-touch-icon.png': ('apple-touch-icon.png', 'image/png'),
+}
+
+
+async def site_icon(request):
+    name, media_type = _ICON_FILES[request.url.path]
+    return FileResponse(STATIC_DIR / name, media_type=media_type, headers={'Cache-Control': 'public, max-age=86400'})
+
+
 async def sitemap_xml(request):
     return FileResponse(STATIC_DIR / 'sitemap.xml', media_type='application/xml', headers=_CACHE_HEADERS)
 
@@ -249,6 +263,7 @@ app = st.App(
     'main.py',
     routes=[
         Route('/robots.txt', robots_txt),
+        *(Route(path, site_icon) for path in _ICON_FILES),
         Route('/sitemap.xml', sitemap_xml),
         Route('/sitemap_stocks.xml', sitemap_stocks_xml),
         # Old static sitemap URL, possibly already submitted to Search Console.

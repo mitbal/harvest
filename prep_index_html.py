@@ -30,9 +30,13 @@ HEAD_META_TAGS = """
 <meta property="og:url" content="https://panendividen.com" />
 """
 
+# Same-domain, square icons: Google ignores an off-site or non-square favicon and falls back to Streamlit's.
 FAVICON_TAG = """
-<link rel="icon" href="https://github.com/mitbal/harvest/blob/master/asset/favicon.png?raw=true" type="image/png">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon-512.png" type="image/png" sizes="512x512">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 """
+ICON_SRC = pathlib.Path(__file__).resolve().parent / "static" / "favicon-512.png"
 
 # 3) GA4 snippet: force page_location to include query params (UTM)
 #    Also: turn off auto page_view and send our own explicit page_view.
@@ -104,6 +108,12 @@ def inject_ga():
             "jadwal pembayaran, dan analisis kinerja portofolio secara gratis."
         )
 
+    # Drop Streamlit's own icon links (its default logo) so only ours remain
+    for link in soup.find_all("link", rel=lambda r: r and "icon" in r):
+        link.decompose()
+    # Streamlit also serves ./favicon.png itself; make that ours too
+    shutil.copy(ICON_SRC, index_path.parent / "favicon.png")
+
     # Backup original once
     bck_index = index_path.with_suffix(".bck")
     if not bck_index.exists():
@@ -117,9 +127,11 @@ def inject_ga():
     html = html.replace("<html lang='en'>", HTML_TAG)
 
     # Inject into <head> exactly once
-    injection_block = "\n".join([GA_SCRIPT, FAVICON_TAG, HEAD_META_TAGS])
+    injection_block = "\n".join([GA_SCRIPT, HEAD_META_TAGS])
     if f'id="{GA_ID}"' not in html:
         html = html.replace("<head>", "<head>\n" + injection_block + "\n", 1)
+    # Icon links were all removed above, so add ours on every run
+    html = html.replace("<head>", "<head>\n" + FAVICON_TAG, 1)
 
     index_path.write_text(html)
 

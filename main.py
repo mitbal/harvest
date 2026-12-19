@@ -10,7 +10,8 @@ from harvest.utils import setup_logging
 
 st.set_page_config(
     layout='wide',
-    page_title='Panen Dividen'
+    page_title='Panen Dividen',
+    page_icon='static/favicon-512.png',
 )
 
 
