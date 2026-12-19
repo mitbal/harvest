@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{% from "_bars.html" import bars %}
+{% set section = 'stocks' %}
 
 {% block meta %}
   <meta name="description" content="{{ meta_description }}">
@@ -13,75 +15,103 @@
 {% endblock %}
 
 {% block content %}
-  <nav class="crumbs" aria-label="Breadcrumb">
-    <a href="/">Panen Dividen</a> › <a href="/stock_picker">Ranking Screener</a> › {{ ticker }}
-  </nav>
+  <header class="top">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <a href="/">Panen Dividen</a><span class="sep">›</span><a href="/stock_picker">Ranking Screener</a><span class="sep">›</span>{{ ticker }}
+    </nav>
+    <div class="top-row">
+      <span class="badge" data-i="{{ initials }}" aria-hidden="true"></span>
+      <h1>Dividen Saham {{ ticker }} – {{ company }}</h1>
+    </div>
+    <p class="lead">{{ summary }}</p>
+    <div class="acts">
+      <a class="btn pri" href="{{ app_url }}">Buka analisis interaktif {{ ticker }} →</a>
+      <a class="btn ghost" href="/kalender-dividen">Kalender dividen</a>
+    </div>
+    <p class="note">Grafik dividen, laporan keuangan, valuasi, waktu beli terbaik, dan simulasi compounding.</p>
+  </header>
 
-  <h1>Dividen Saham {{ ticker }} – {{ company }}</h1>
-  <p>{{ summary }}</p>
-  <a class="cta" href="{{ app_url }}">Buka analisis interaktif {{ ticker }} →</a>
-  <p class="muted">Grafik dividen, laporan keuangan, valuasi, waktu beli terbaik, dan simulasi compounding.</p>
+  <section aria-labelledby="ringkasan">
+    <div class="hd"><h2 id="ringkasan">Ringkasan {{ ticker }}</h2>{% if updated %}<span class="note">Data diperbarui: {{ updated }}</span>{% endif %}</div>
+    <dl class="kpis">
+      {% for label, value in stats[:4] %}
+      <div class="kpi"><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+      {% endfor %}
+    </dl>
+  </section>
+  <section class="card">
+    <dl class="cells">
+      {% for label, value in stats[4:] %}
+      <div class="cell"><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+      {% endfor %}
+    </dl>
+  </section>
 
-  <h2>Ringkasan {{ ticker }}</h2>
-  <dl class="stats">
-    {% for label, value in stats %}
-    <div class="stat"><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
-    {% endfor %}
-  </dl>
-  {% if updated %}<p class="muted">Data diperbarui: {{ updated }}</p>{% endif %}
+  {% if yearly_dividends or recent_dividends %}
+  <div class="row">
+    {% if yearly_dividends %}
+    <section class="card flush">
+      <div class="hd"><h2>Riwayat Dividen {{ ticker }} {{ history_span }}</h2><span class="note">Per saham, per tahun fiskal</span></div>
+      {% if history_chart %}<div style="padding: 0 12px 8px">{{ bars(history_chart, 'Grafik total dividen per saham ' ~ ticker ~ ' per tahun fiskal') }}</div>{% endif %}
+      <div class="tw">
+        <table>
+          <thead><tr><th>Tahun fiskal</th><th class="num">Total dividen per saham</th><th class="num">Jumlah pembagian</th></tr></thead>
+          <tbody>
+            {% for row in yearly_dividends %}
+            <tr><td>{{ row.year }}</td><td class="num">{{ row.total }}</td><td class="num">{{ row.count }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    {% endif %}
 
-  {% if yearly_dividends %}
-  <h2>Riwayat Dividen {{ ticker }} {{ history_span }}</h2>
-  <div class="table-wrap">
-    <table>
-      <thead><tr><th>Tahun fiskal</th><th class="num">Total dividen per saham</th><th class="num">Jumlah pembagian</th></tr></thead>
-      <tbody>
-        {% for row in yearly_dividends %}
-        <tr><td>{{ row.year }}</td><td class="num">{{ row.total }}</td><td class="num">{{ row.count }}</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
+    {% if recent_dividends %}
+    <section class="card flush">
+      <div class="hd"><h2>Jadwal Dividen {{ ticker }}: Ex-date & Tanggal Pembayaran</h2></div>
+      <div class="tw">
+        <table>
+          <thead><tr><th>Ex-date</th><th>Tanggal pembayaran</th><th class="num">Dividen per saham</th><th>Jenis</th></tr></thead>
+          <tbody>
+            {% for row in recent_dividends %}
+            <tr><td>{{ row.ex_date }}</td><td>{{ row.payment_date }}</td><td class="num strong">{{ row.amount }}</td><td><span class="chip">{{ row.type }}</span></td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="note" style="margin: 10px 12px 6px">Cari jadwal dividen saham lain? Lihat <a href="/kalender-dividen">kalender dividen saham Indonesia</a>.</p>
+    </section>
+    {% endif %}
   </div>
+  {% else %}
+  <p class="note">Cari jadwal dividen saham lain? Lihat <a href="/kalender-dividen">kalender dividen saham Indonesia</a>.</p>
   {% endif %}
 
-  {% if recent_dividends %}
-  <h2>Jadwal Dividen {{ ticker }}: Ex-date & Tanggal Pembayaran</h2>
-  <div class="table-wrap">
-    <table>
-      <thead><tr><th>Ex-date</th><th>Tanggal pembayaran</th><th class="num">Dividen per saham</th><th>Jenis</th></tr></thead>
-      <tbody>
-        {% for row in recent_dividends %}
-        <tr><td>{{ row.ex_date }}</td><td>{{ row.payment_date }}</td><td class="num">{{ row.amount }}</td><td>{{ row.type }}</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% endif %}
-
-  <p class="muted">Cari jadwal dividen saham lain? Lihat <a href="/kalender-dividen">kalender dividen saham Indonesia</a>.</p>
-
-  {% if faq %}
-  <h2>Pertanyaan Seputar Dividen {{ ticker }}</h2>
-  {% for question, answer in faq %}
-  <div class="panel faq"><h3>{{ question }}</h3><p>{{ answer }}</p></div>
-  {% endfor %}
-  {% endif %}
+  {% with faq_heading = 'Pertanyaan Seputar Dividen ' ~ ticker %}{% include "_faq.html" %}{% endwith %}
 
   {% if description %}
-  <h2>Profil {{ company }}</h2>
-  <div class="panel"><p style="margin:0">{{ description }}</p></div>
+  <section class="card">
+    <div class="hd"><h2>Profil {{ company }}</h2></div>
+    <p>{{ description }}</p>
+  </section>
   {% endif %}
 
   {% if peers %}
-  <h2>Saham Dividen Lain di Sektor {{ sector }}</h2>
-  <ul class="peers">
-    {% for peer in peers %}
-    <li><a href="{{ peer.url }}">{{ peer.ticker }} <span class="muted">· yield {{ peer.yield }}</span></a></li>
-    {% endfor %}
-  </ul>
+  <section>
+    <div class="hd"><h2>Saham Dividen Lain di Sektor {{ sector }}</h2></div>
+    <ul class="chips">
+      {% for peer in peers %}
+      <li><a href="{{ peer.url }}"><span class="tk" data-i="{{ peer.ticker[:2] }}">{{ peer.ticker }}</span><span class="note">yield {{ peer.yield }}</span></a></li>
+      {% endfor %}
+    </ul>
+  </section>
   {% endif %}
 
-  <p><a class="cta" href="{{ app_url }}">Analisis lengkap {{ ticker }} di Panen Dividen →</a></p>
+  <section class="card dark">
+    <div class="hd" style="margin-bottom: 6px"><h2>Analisis lengkap {{ ticker }} di Panen Dividen</h2></div>
+    <p style="margin-bottom: 14px">Grafik harga dan dividen, laporan keuangan, valuasi, dan waktu beli terbaik sebelum ex-date.</p>
+    <a class="btn lime" href="{{ app_url }}">Analisis lengkap {{ ticker }} →</a>
+  </section>
   <script>
     // Visits are logged from here, not when the HTML is served, so scrapers that never run scripts stay out of the log.
     navigator.sendBeacon && navigator.sendBeacon('/visit/stock_page', location.pathname + location.search);

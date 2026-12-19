@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{% from "_bars.html" import bars %}
+{% set section = 'calendar' %}
 
 {% block meta %}
   <meta name="description" content="{{ meta_description }}">
@@ -14,56 +16,70 @@
 {% endblock %}
 
 {% block content %}
-  {% include "_calendar_crumbs.html" %}
+  <header class="top">
+    {% include "_calendar_crumbs.html" %}
+    <h1>{{ h1 }}</h1>
+    <p class="lead">{{ summary }}</p>
+    <div class="acts">
+      <a class="btn pri" href="{{ app_url }}">Buka kalender interaktif →</a>
+      {% if this_month %}<a class="btn ghost" href="{{ this_month.url }}">Jadwal {{ this_month.name }} {{ year }}</a>{% endif %}
+    </div>
+    <p class="note">Tampilan kalender setahun penuh, filter saham syariah, dan gambar kalender yang bisa dibagikan.</p>
+  </header>
 
-  <h1>{{ h1 }}</h1>
-  <p>{{ summary }}</p>
-  <a class="cta" href="{{ app_url }}">Buka kalender interaktif →</a>
-  <p class="muted">Tampilan kalender setahun penuh, filter saham syariah, dan gambar kalender yang bisa dibagikan.</p>
-
-  <dl class="stats">
-    {% for label, value in stats %}
-    <div class="stat"><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
-    {% endfor %}
-  </dl>
-  {% if updated %}<p class="muted">Data diperbarui: {{ updated }}</p>{% endif %}
+  <div class="row">
+    <div class="col grow-2">
+      <dl class="kpis" style="grid-template-columns: repeat(2, minmax(0, 1fr))">
+        {% for label, value in stats %}
+        <div class="kpi"><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+        {% endfor %}
+      </dl>
+      {% if updated %}<p class="note">Data diperbarui: {{ updated }}</p>{% endif %}
+    </div>
+    {% if month_chart %}
+    <section class="card grow-3">
+      <div class="hd" style="margin-bottom: 8px"><h2>Dividen per Bulan {{ year }}</h2><span class="note">Jumlah ex-date; klik bulan untuk detail</span></div>
+      {{ bars(month_chart, 'Grafik jumlah ex-date dividen per bulan pada ' ~ year) }}
+    </section>
+    {% endif %}
+  </div>
 
   {% if is_hub %}
-  <h2>Jadwal Dividen Terdekat ({{ upcoming_days }} Hari ke Depan)</h2>
-  {% if upcoming %}
-  {% with rows = upcoming %}{% include "_calendar_table.html" %}{% endwith %}
-  {% else %}
-  <p class="panel">Belum ada jadwal ex-date dalam {{ upcoming_days }} hari ke depan.</p>
-  {% endif %}
-  {% if this_month %}<p><a href="{{ this_month.url }}">Lihat semua jadwal dividen bulan {{ this_month.name }} {{ year }} →</a></p>{% endif %}
+  <section class="card flush">
+    <div class="hd"><h2>Jadwal Dividen Terdekat ({{ upcoming_days }} Hari ke Depan)</h2>{% if this_month %}<a class="note" href="{{ this_month.url }}">Semua jadwal {{ this_month.name }} {{ year }} →</a>{% endif %}</div>
+    {% if upcoming %}
+    {% with rows = upcoming %}{% include "_calendar_table.html" %}{% endwith %}
+    {% else %}
+    <p class="note" style="margin: 0 12px 10px">Belum ada jadwal ex-date dalam {{ upcoming_days }} hari ke depan.</p>
+    {% endif %}
+  </section>
   {% endif %}
 
-  <h2>{% if estimate_year %}Perkiraan {% endif %}Jadwal Dividen {{ year }} per Bulan</h2>
-  <ul class="months">
-    {% for m in months %}
-    <li>
-      <a class="month-card{% if not m.count %} empty{% endif %}" href="{{ m.url }}">
-        <span class="month-name">{{ m.name }}</span>
-        <span class="month-count">{{ m.count }} dividen{% if m.estimate_only %} · perkiraan{% endif %}</span>
-        {% if m.count %}<span class="muted">Rata-rata yield {{ m.avg_yield }}</span>{% endif %}
-        {% if m.top %}<span class="month-top">{{ m.top | join(", ") }}</span>{% endif %}
-      </a>
-    </li>
-    {% endfor %}
-  </ul>
+  <section>
+    <div class="hd"><h2>{% if estimate_year %}Perkiraan {% endif %}Jadwal Dividen {{ year }} per Bulan</h2></div>
+    <ul class="months">
+      {% for m in months %}
+      <li>
+        <a class="month-card{% if not m.count %} empty{% endif %}" href="{{ m.url }}">
+          <span class="month-name">{{ m.name }}</span>
+          <span class="month-count">{{ m.count }} <small>dividen{% if m.estimate_only %} · perkiraan{% endif %}</small></span>
+          <span class="meter" aria-hidden="true"><i style="width: {{ m.pct }}%"></i></span>
+          {% if m.count %}<span class="note">Rata-rata yield {{ m.avg_yield }}</span>{% endif %}
+          {% if m.top %}<span class="month-top">{{ m.top | join(", ") }}</span>{% endif %}
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
 
   {% if top_yields %}
-  <h2>Dividend Yield Tertinggi {{ year }}</h2>
-  {% with rows = top_yields %}{% include "_calendar_table.html" %}{% endwith %}
-  <p class="muted">Yield dihitung dari dividen per saham dibagi harga saham terkini.</p>
+  <section class="card flush">
+    <div class="hd"><h2>Dividend Yield Tertinggi {{ year }}</h2><span class="note">Yield dihitung dari dividen per saham dibagi harga saham terkini.</span></div>
+    {% with rows = top_yields %}{% include "_calendar_table.html" %}{% endwith %}
+  </section>
   {% endif %}
 
-  {% if faq %}
-  <h2>Pertanyaan Seputar Kalender Dividen {{ year }}</h2>
-  {% for question, answer in faq %}
-  <div class="panel faq"><h3>{{ question }}</h3><p>{{ answer }}</p></div>
-  {% endfor %}
-  {% endif %}
+  {% with faq_heading = 'Pertanyaan Seputar Kalender Dividen ' ~ year %}{% include "_faq.html" %}{% endwith %}
 
   {% include "_calendar_years.html" %}
 {% endblock %}

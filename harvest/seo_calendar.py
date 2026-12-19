@@ -15,6 +15,7 @@ Nothing here imports Streamlit, so it is safe to call from Starlette route handl
 import os
 import json
 import logging
+import calendar
 from xml.sax.saxutils import escape
 
 import redis
@@ -264,6 +265,8 @@ def _ticker_list(symbols, limit=15):
 
 
 def _month_cards(df, year):
+    counts = df.groupby(df['date'].dt.month).size() if len(df) else pd.Series(dtype=int)
+    peak = int(counts.max()) if len(counts) else 0
     cards = []
     for month in range(1, 13):
         mdf = df[df['date'].dt.month == month]
@@ -272,11 +275,69 @@ def _month_cards(df, year):
             'name': month_name(month),
             'url': month_path(year, month),
             'count': len(mdf),
+            'pct': round(100 * len(mdf) / peak) if peak else 0,
             'avg_yield': seo.fmt_pct(mdf['yield'].mean()) if len(mdf) else '-',
             'top': [seo.ticker_slug(s).upper() for s in top['symbol']],
             'estimate_only': bool(len(mdf)) and bool((mdf['status'] == STATUS_ESTIMATE).all()),
         })
     return cards
+
+
+def _month_chart(df, year, current):
+    """Bar chart of ex-dates per month for one year, the current month highlighted, each bar linking to its month."""
+    counts = df.groupby(df['date'].dt.month).size() if len(df) else pd.Series(dtype=int)
+    return seo.bar_chart([
+        {'label': MONTHS_SHORT[m - 1], 'value': int(counts.get(m, 0)), 'url': month_path(year, m),
+         'current': m == current, 'title': f'{month_name(m)} {year}: {int(counts.get(m, 0))} dividen'}
+        for m in range(1, 13)
+    ])
+
+
+# Yield buckets of the month grid chips, as in the revamped calendar: under 3%, 3-6%, 6-9%, 9% and up
+YIELD_TONES = [(3, 'e1'), (6, 'e2'), (9, 'e3')]
+YIELD_LEGEND = [('e1', 'di bawah 3%'), ('e2', '3–6%'), ('e3', '6–9%'), ('e4', '9% ke atas')]
+GRID_MAX_EVENTS = 3
+
+
+def _yield_tone(value):
+    value = seo._num(value) or 0
+    return next((tone for limit, tone in YIELD_TONES if value < limit), 'e4')
+
+
+def _month_weeks(df, table, year, month, today):
+    """Monday-first weeks for the month grid: seven cells each, with that day's ex-dates by yield."""
+    closed = market_holidays('ID', [year])
+    by_day = {}
+    for record in df.sort_values('yield', ascending=False).to_dict('records'):
+        slug = seo.ticker_slug(record['symbol'])
+        by_day.setdefault(record['date'].date(), []).append({
+            'ticker': slug.upper(),
+            'url': f'/stock_picker/{slug}' if record['symbol'] in table.index else None,
+            'tone': _yield_tone(record['yield']),
+            'estimate': record['status'] == STATUS_ESTIMATE,
+            'title': (f'{slug.upper()}: dividen {seo.fmt_dividend(record["adjDividend"])}, '
+                      f'yield {seo.fmt_pct(record["yield"])} ({record["status"]})'),
+        })
+    weeks = []
+    for week in calendar.Calendar(firstweekday=0).monthdatescalendar(year, month):
+        cells = []
+        for day in week:
+            if day.month != month:
+                cells.append({'day': None})
+                continue
+            events_today = by_day.get(day, [])
+            holiday = closed.get(day, '')
+            cells.append({
+                'day': day.day,
+                'closed': day.weekday() >= 5 or bool(holiday),
+                'holiday': holiday,
+                'today': day == today.date(),
+                'events': events_today[:GRID_MAX_EVENTS],
+                'more': len(events_today) - GRID_MAX_EVENTS if len(events_today) > GRID_MAX_EVENTS else 0,
+                'more_title': ', '.join(e['ticker'] for e in events_today[GRID_MAX_EVENTS:]),
+            })
+        weeks.append(cells)
+    return weeks
 
 
 def _json_ld(title, url, description, crumbs, faq, updated):
@@ -428,6 +489,7 @@ def build_year_context(year, today=None):
         'upcoming_days': UPCOMING_DAYS,
         'this_month': this_month,
         'months': _month_cards(df, year),
+        'month_chart': _month_chart(df, year, today.month if is_hub else None),
         'top_yields': top,
         'faq': faq,
         'year_links': _year_links(year, today),
@@ -521,6 +583,14 @@ def build_month_context(year, month, today=None):
         'name': name,
         'summary': summary,
         'rows': _event_rows(df, table, with_year=False),
+        'weeks': _month_weeks(df, table, year, month, today),
+        'yield_legend': YIELD_LEGEND,
+        'month_chart': _month_chart(events(year, today=today), year, month),
+        'stats': [
+            ('Jumlah dividen', str(n)),
+            ('Rata-rata yield', seo.fmt_pct(df['yield'].mean()) if n else '-'),
+            ('Yield tertinggi', f'{top[0]["ticker"]} {top[0]["yield"]}' if top else '-'),
+        ],
         'top_yields': top,
         'has_estimates': bool(estimates),
         'faq': faq,

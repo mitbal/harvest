@@ -6,7 +6,9 @@
 {% endblock %}
 
 {% block content %}
+  <header class="top">
   <h1>Saham {{ ticker }} tidak ditemukan</h1>
-  <p>Kode saham ini tidak ada dalam daftar saham dividen Bursa Efek Indonesia kami.</p>
-  <a class="cta" href="/stock_picker">Cari di Ranking Screener →</a>
+  <p class="lead">Kode saham ini tidak ada dalam daftar saham dividen Bursa Efek Indonesia kami.</p>
+  </header>
+  <div class="acts"><a class="btn pri" href="/stock_picker">Cari di Ranking Screener →</a></div>
 {% endblock %}

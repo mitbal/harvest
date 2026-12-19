@@ -1,0 +1,12 @@
+{# Inline SVG bar chart from seo.bar_chart(). Bars with a url are links; the current bar is dark. #}
+{% macro bars(chart, label) %}
+<svg class="ch" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="{{ label }}">
+  <line x1="0" y1="{{ chart.baseline }}" x2="{{ chart.width }}" y2="{{ chart.baseline }}" stroke="#cbd9d2"></line>
+  {% for bar in chart.bars %}
+  {% if bar.url %}<a href="{{ bar.url }}">{% endif %}
+  <rect x="{{ bar.x }}" y="{{ bar.y }}" width="{{ bar.w }}" height="{{ bar.h }}" rx="3" fill="{{ '#073f2e' if bar.current else '#9fd3ba' }}"><title>{{ bar.title }}</title></rect>
+  <text x="{{ bar.cx }}" y="{{ chart.label_y }}" font-size="11" text-anchor="middle" fill="{{ '#073f2e' if bar.current else '#5c6d66' }}"{% if bar.current %} font-weight="800"{% endif %}>{{ bar.label }}</text>
+  {% if bar.url %}</a>{% endif %}
+  {% endfor %}
+</svg>
+{% endmacro %}

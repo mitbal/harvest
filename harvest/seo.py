@@ -240,10 +240,42 @@ def _dividend_rows(div_df, limit=12):
         .head(10)
     )
     yearly = [
-        {'year': int(year), 'total': fmt_dividend(row['sum']), 'count': int(row['count'])}
+        {'year': int(year), 'total': fmt_dividend(row['sum']), 'count': int(row['count']), 'value': float(row['sum'])}
         for year, row in annual.iterrows()
     ]
     return recent, yearly
+
+
+def bar_chart(items, width=420, height=140):
+    """Geometry for a small inline SVG bar chart, drawn by the ``_bars.html`` macro.
+
+    ``items`` are dicts with ``label`` and ``value``, plus optional ``title`` (tooltip and screen-reader text),
+    ``url`` (the bar links there) and ``current`` (drawn in the dark colour). Returns None with nothing to draw.
+    """
+    values = [max(_num(item.get('value')) or 0, 0) for item in items]
+    if not items or not any(values):
+        return None
+    top_pad, axis = 14, 22
+    plot_h = height - top_pad - axis
+    slot = width / len(items)
+    bar_w = min(slot * 0.68, 44)
+    peak = max(values)
+    bars = []
+    for i, (item, value) in enumerate(zip(items, values)):
+        h = max(round(plot_h * value / peak, 1), 2 if value else 0)
+        x = round(i * slot + (slot - bar_w) / 2, 1)
+        bars.append({
+            'x': x,
+            'y': round(top_pad + plot_h - h, 1),
+            'w': round(bar_w, 1),
+            'h': h,
+            'cx': round(x + bar_w / 2, 1),
+            'label': item['label'],
+            'title': item.get('title') or f'{item["label"]}: {value:g}',
+            'url': item.get('url'),
+            'current': bool(item.get('current')),
+        })
+    return {'width': width, 'height': height, 'baseline': top_pad + plot_h, 'label_y': height - 6, 'bars': bars}
 
 
 def _peers(table, symbol, sector, limit=8):
@@ -399,7 +431,13 @@ def build_stock_context(symbol):
         'stats': stats,
         'recent_dividends': recent,
         'yearly_dividends': yearly,
+        'history_chart': bar_chart([
+            {'label': str(row['year']), 'value': row['value'],
+             'title': f'{row["year"]}: {row["total"]} per saham ({row["count"]}x)'}
+            for row in reversed(yearly)
+        ]),
         'history_span': history_span,
+        'initials': ticker[:2],
         'faq': faq,
         'description': _text(profile.get('description')),
         'sector': sector,

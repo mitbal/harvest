@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{% from "_bars.html" import bars %}
+{% set section = 'calendar' %}
 
 {% block meta %}
   <meta name="description" content="{{ meta_description }}">
@@ -14,38 +16,85 @@
 {% endblock %}
 
 {% block content %}
-  {% include "_calendar_crumbs.html" %}
+  <header class="top">
+    {% include "_calendar_crumbs.html" %}
+    <h1>{{ h1 }}</h1>
+    <p class="lead">{{ summary }}</p>
+  </header>
 
-  <h1>{{ h1 }}</h1>
-  <p>{{ summary }}</p>
-
-  <nav class="month-tabs" aria-label="Bulan {{ year }}">
+  <nav class="seg" aria-label="Bulan {{ year }}">
     {% for m in months %}<a href="{{ m.url }}"{% if m.current %} aria-current="page"{% endif %}>{{ m.name }}</a>{% endfor %}
   </nav>
 
+  <div class="row">
+    <section class="card grow-3">
+      <div class="hd">
+        <h2>{{ name }}</h2>
+        <div class="acts">
+          {% if prev_link %}<a class="btn ghost sm" href="{{ prev_link.url }}" aria-label="{{ prev_link.name }}">← Sebelumnya</a>{% endif %}
+          {% if next_link %}<a class="btn ghost sm" href="{{ next_link.url }}" aria-label="{{ next_link.name }}">Berikutnya →</a>{% endif %}
+        </div>
+      </div>
+      <div class="cal">
+        {% for dow in ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'] %}<span class="dow">{{ dow }}</span>{% endfor %}
+        {% for week in weeks %}{% for cell in week %}
+        {% if cell.day %}
+        <div class="day{% if cell.closed %} closed{% endif %}{% if cell.today %} today{% endif %}"{% if cell.holiday %} title="{{ cell.holiday }}"{% endif %}>
+          <span class="d">{{ cell.day }}</span>
+          {% for ev in cell.events %}
+          {% if ev.url %}<a class="ev {{ ev.tone }}{% if ev.estimate %} est{% endif %}" href="{{ ev.url }}" title="{{ ev.title }}">{{ ev.ticker }}</a>{% else %}<span class="ev {{ ev.tone }}{% if ev.estimate %} est{% endif %}" title="{{ ev.title }}">{{ ev.ticker }}</span>{% endif %}
+          {% endfor %}
+          {% if cell.more %}<span class="ev more" title="{{ cell.more_title }}">+{{ cell.more }} lagi</span>{% endif %}
+        </div>
+        {% else %}<div class="day pad"></div>{% endif %}
+        {% endfor %}{% endfor %}
+      </div>
+      <div class="legend" style="margin-top: 14px">
+        <span class="note">Yield</span>
+        {% for tone, label in yield_legend %}<span class="ev {{ tone }}">{{ label }}</span>{% endfor %}
+        {% if has_estimates %}<span class="ev e1 est">perkiraan</span>{% endif %}
+      </div>
+      <p class="note" style="margin-top: 10px">Tanggal merah: bursa libur.{% if has_estimates %} Garis putus-putus: jadwal belum diumumkan emiten, diperkirakan dari ex-date tahun lalu.{% endif %}</p>
+    </section>
+
+    <div class="col grow-2">
+      <dl class="kpis three">
+        {% for label, value in stats %}
+        <div class="kpi"><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+        {% endfor %}
+      </dl>
+      {% if month_chart %}
+      <section class="card">
+        <div class="hd" style="margin-bottom: 8px"><h2>Dividen per Bulan</h2><span class="note">Jumlah ex-date {{ year }}</span></div>
+        {{ bars(month_chart, 'Grafik jumlah ex-date dividen per bulan pada ' ~ year ~ ', ' ~ month_name ~ ' disorot') }}
+      </section>
+      {% endif %}
+      <section class="card dark">
+        <div class="hd" style="margin-bottom: 6px"><h2>Kalender interaktif</h2></div>
+        <p style="margin-bottom: 14px">Filter saham syariah, tampilan setahun penuh, dan gambar kalender yang bisa dibagikan.</p>
+        <a class="btn lime" href="{{ app_url }}">Lihat {{ month_name }} di kalender interaktif →</a>
+      </section>
+    </div>
+  </div>
+
   {% if rows %}
-  <h2>Daftar Ex-Date Dividen {{ name }}</h2>
-  {% include "_calendar_table.html" %}
-  <p class="muted">
-    Cum date adalah batas terakhir membeli saham agar berhak atas dividen. Yield dihitung dari harga saham terkini.
-    {% if has_estimates %}Status "Perkiraan" berarti emiten belum mengumumkan jadwalnya; tanggal dan nilai diambil dari dividen tahun lalu.{% endif %}
-  </p>
+  <section class="card flush">
+    <div class="hd"><h2>Daftar Ex-Date Dividen {{ name }}</h2><span class="note">{{ rows | length }} jadwal</span></div>
+    {% include "_calendar_table.html" %}
+    <p class="note" style="margin: 10px 12px 6px">
+      Cum date adalah batas terakhir membeli saham agar berhak atas dividen. Yield dihitung dari harga saham terkini.
+      {% if has_estimates %}Status "Perkiraan" berarti emiten belum mengumumkan jadwalnya; tanggal dan nilai diambil dari dividen tahun lalu.{% endif %}
+    </p>
+  </section>
   {% else %}
-  <p class="panel">Belum ada jadwal ex-date dividen yang tercatat untuk {{ name }}.</p>
+  <p class="card">Belum ada jadwal ex-date dividen yang tercatat untuk {{ name }}.</p>
   {% endif %}
 
-  <a class="cta" href="{{ app_url }}">Lihat {{ month_name }} di kalender interaktif →</a>
-
-  {% if faq %}
-  <h2>Pertanyaan Seputar Dividen {{ name }}</h2>
-  {% for question, answer in faq %}
-  <div class="panel faq"><h3>{{ question }}</h3><p>{{ answer }}</p></div>
-  {% endfor %}
-  {% endif %}
+  {% with faq_heading = 'Pertanyaan Seputar Dividen ' ~ name %}{% include "_faq.html" %}{% endwith %}
 
   <nav class="pager" aria-label="Bulan sebelum dan sesudahnya">
-    {% if prev_link %}<a href="{{ prev_link.url }}">← {{ prev_link.name }}</a>{% else %}<span></span>{% endif %}
-    <a href="{{ year_url }}">Kalender dividen {{ year }}</a>
-    {% if next_link %}<a href="{{ next_link.url }}">{{ next_link.name }} →</a>{% else %}<span></span>{% endif %}
+    {% if prev_link %}<a class="btn ghost sm" href="{{ prev_link.url }}">← {{ prev_link.name }}</a>{% else %}<span></span>{% endif %}
+    <a class="btn ghost sm" href="{{ year_url }}">Kalender dividen {{ year }}</a>
+    {% if next_link %}<a class="btn ghost sm" href="{{ next_link.url }}">{{ next_link.name }} →</a>{% else %}<span></span>{% endif %}
   </nav>
 {% endblock %}

@@ -1,0 +1,10 @@
+{% if faq %}
+<section class="card">
+  <div class="hd"><h2>{{ faq_heading }}</h2></div>
+  <div class="faq">
+    {% for question, answer in faq %}
+    <div><h3>{{ question }}</h3><p>{{ answer }}</p></div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
