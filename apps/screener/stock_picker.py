@@ -26,6 +26,7 @@ from harvest import chart_style as cs
 from harvest import dscore
 from harvest.dscore import MC_PENALTY_MIDPOINT
 from harvest import page_ui as ui
+from harvest import screens
 from harvest.screener_table import screener_table
 from harvest.utils import setup_logging
 
@@ -1970,8 +1971,8 @@ st.session_state.setdefault('_stock_picker_viewed', None)
 
 full_table_section = st.container(border=True)
 
-# Table controls share a single row: stock list, ranking style, Syariah and ownership
-# toggles (JKSE only), and table view
+# Table controls share a single row: stock list, ranking style and table view. The filter bar
+# (quick screens, "Add filter" and the filter chips) is the row below.
 table_controls = full_table_section.container(
     horizontal=True,
     vertical_alignment='bottom',
@@ -1990,6 +1991,9 @@ def _market_changed():
     # Keep the URL shareable; a ticker from the other market would not resolve.
     st.query_params['market'] = 'US' if st.session_state.get('sl') == stock_options[1] else 'ID'
     st.query_params.pop('stock', None)
+    # Each market keeps its own filters; the other market's params would not apply
+    for name in screens.param_names():
+        st.query_params.pop(name, None)
 
 
 with table_controls:
@@ -2019,61 +2023,12 @@ if stock_select == 'Indonesian Stock':
 else:
     sl = 'S&P500'
 
-filter_controls = full_table_section.container(
+filter_bar = full_table_section.container(
     horizontal=True,
     vertical_alignment='bottom',
-    gap='medium',
+    gap='small',
+    key='screen-filters',
 )
-
-# Ownership option -> its value in harvest.dscore.filter_ownership and in the URL (?ownership=swasta)
-OWNERSHIP_OPTIONS = {
-    'All': None,
-    'No BUMN (+Anak)': 'swasta',
-}
-# Syariah option -> its URL value (?syariah=1)
-SYARIAH_OPTIONS = {
-    'All': None,
-    'Syariah only': '1',
-}
-
-
-def filter_by_ownership(df, choice):
-    """Keep or drop state-owned companies and their subsidiaries, per the chosen ownership option."""
-    return dscore.filter_ownership(df, OWNERSHIP_OPTIONS.get(choice))
-
-
-def _init_from_url(key, param, options):
-    """Start a filter widget from its query param, so links such as /stock_picker?syariah=1 open filtered.
-
-    The static Syariah list page (/saham-dividen/syariah) links here this way.
-    """
-    if key not in st.session_state:
-        by_value = {value: option for option, value in options.items() if value}
-        st.session_state[key] = by_value.get(st.query_params.get(param), next(iter(options)))
-
-
-def _sync_to_url(key, param, options):
-    """Keep the URL shareable: write the filter's query param, or drop it at the default."""
-    value = options.get(st.session_state.get(key))
-    if value:
-        st.query_params[param] = value
-    else:
-        st.query_params.pop(param, None)
-
-
-is_syariah = False
-if sl == 'JKSE':
-    _init_from_url('syariah_filter', 'syariah', SYARIAH_OPTIONS)
-    syariah_filter = table_controls.segmented_control(
-        'Syariah filter',
-        required=True,
-        options=list(SYARIAH_OPTIONS),
-        key='syariah_filter',
-        on_change=_sync_to_url,
-        args=('syariah_filter', 'syariah', SYARIAH_OPTIONS),
-        width='content',
-    )
-    is_syariah = syariah_filter == 'Syariah only'
 
 if sl == 'JKSE':
     key = 'div_score_jkse'
@@ -2086,21 +2041,7 @@ final_df = get_div_score_table(key)
 if sl != 'JKSE':
     final_df = final_df.drop('GOOGL', errors='ignore')
 
-# Old cached tables have no state_owned column until the pipeline reruns
-ownership_filter = 'All'
-if sl == 'JKSE' and 'state_owned' in final_df.columns:
-    _init_from_url('ownership_filter', 'ownership', OWNERSHIP_OPTIONS)
-    ownership_filter = table_controls.segmented_control(
-        'Ownership filter',
-        required=True,
-        options=list(OWNERSHIP_OPTIONS),
-        key='ownership_filter',
-        on_change=_sync_to_url,
-        args=('ownership_filter', 'ownership', OWNERSHIP_OPTIONS),
-        width='content',
-    )
-
-# Created after the Syariah and Ownership toggles so Table view ends the control row
+# Created last so Table view ends the control row
 table_preset_slot = table_controls.container(width='content')
 
 # ---------------------------------------------------------------------------
@@ -2145,6 +2086,169 @@ _keep = [c for c in _KEEP_COLS if c in final_df.columns]
 final_df = final_df[_keep]
 
 # ---------------------------------------------------------------------------
+# Filter bar: quick screens, an "Add filter" picker and one chip per active filter.
+# The filters themselves (columns, defaults, URL params, presets) live in harvest/screens.py.
+# Callbacks get every name they need as arguments: they run at the start of the next run.
+# ---------------------------------------------------------------------------
+_CHIP_STYLES = f"""
+<style>
+.st-key-screen-filters [class*="st-key-chip-"] [data-testid="stPopoverButton"] {{
+  border-radius: 999px; min-height: 2.25rem; padding: 0.2rem 0.9rem;
+  background: {_T['mint']}; border: 1px solid {_T['line']}; color: {_T['forest']}; font-weight: 600;
+}}
+.st-key-screen-filters [class*="st-key-chip-"] [data-testid="stPopoverButton"]:hover {{
+  border-color: {_T['forest']};
+}}
+</style>
+"""
+
+
+def _chip_key(market_slug, filter_key):
+    return f'chip-{market_slug}-{filter_key}'
+
+
+def _input_key(market_slug, filter_key):
+    return f'filter-input-{market_slug}-{filter_key}'
+
+
+def _pick_preset(filters_key, preset_key, presets):
+    name = st.session_state.get(preset_key)
+    if name in presets:
+        st.session_state[filters_key] = dict(presets[name])
+
+
+def _add_filter(filters_key, picker_key, market, market_slug):
+    filter_key = st.session_state.get(picker_key)
+    st.session_state[picker_key] = None
+    spec = screens.SPECS.get(filter_key)
+    if spec is None:
+        return
+    default = spec.default_for(market)
+    st.session_state[filters_key].setdefault(filter_key, list(default) if isinstance(default, list) else default)
+    if spec.kind in ('min', 'max', 'multi'):
+        # Open the new chip so its value can be set straight away
+        st.session_state[_chip_key(market_slug, filter_key)] = True
+
+
+def _apply_filter(filters_key, market_slug, filter_key):
+    spec = screens.SPECS[filter_key]
+    value = st.session_state.get(_input_key(market_slug, filter_key))
+    filters = st.session_state[filters_key]
+    if spec.kind == 'multi':
+        value = sorted(value or [])
+        if value:
+            filters[filter_key] = value
+        else:
+            filters.pop(filter_key, None)
+    elif value is not None:
+        filters[filter_key] = int(value) if isinstance(spec.step, int) else float(value)
+    st.session_state[_chip_key(market_slug, filter_key)] = False
+
+
+def _remove_filter(filters_key, filter_key):
+    st.session_state[filters_key].pop(filter_key, None)
+
+
+def _clear_filters(filters_key):
+    st.session_state[filters_key] = {}
+
+
+def _filter_editor(spec, value, filters_key, market_slug, sector_options):
+    """The inside of a chip: the filter's input and Apply, or just its note for on/off filters."""
+    if spec.help:
+        st.caption(spec.help)
+    if spec.kind in ('min', 'max', 'multi'):
+        input_key = _input_key(market_slug, spec.key)
+        if input_key not in st.session_state:
+            # Start from the active value each time the chip opens; unapplied edits are dropped on close
+            if spec.kind == 'multi':
+                st.session_state[input_key] = list(value)
+            else:
+                st.session_state[input_key] = int(value) if isinstance(spec.step, int) else float(value)
+        with st.form(f'filter-form-{market_slug}-{spec.key}', border=False):
+            if spec.kind == 'multi':
+                st.multiselect(
+                    spec.label, sorted(set(sector_options) | set(value)),
+                    placeholder='Any sector', key=input_key,
+                )
+            else:
+                bound = 'min' if spec.kind == 'min' else 'max'
+                unit = f', {spec.unit}' if spec.unit else ''
+                st.number_input(
+                    f'{spec.label} ({bound}{unit})',
+                    min_value=spec.min_value, max_value=spec.max_value, step=spec.step,
+                    format=None if isinstance(spec.step, int) else '%.1f',
+                    key=input_key,
+                )
+            st.form_submit_button(
+                'Apply', type='primary', on_click=_apply_filter, args=(filters_key, market_slug, spec.key),
+            )
+    st.button(
+        'Remove filter', icon=':material/close:', type='tertiary', key=f'filter-remove-{market_slug}-{spec.key}',
+        on_click=_remove_filter, args=(filters_key, spec.key),
+    )
+
+
+def render_filter_bar(container, df, market):
+    """Draw the filter bar into ``container`` and return the active filters for ``market``."""
+    market_slug = 'jkse' if market == 'JKSE' else 'us'
+    filters_key = f'screen_filters_{market_slug}'
+    preset_key = f'screen_preset_{market_slug}'
+    picker_key = f'screen_add_filter_{market_slug}'
+    columns = list(df.columns)
+
+    if filters_key not in st.session_state:
+        # Open on the URL's filters, so links such as /stock_picker?syariah=1 arrive filtered
+        st.session_state[filters_key] = screens.from_params(st.query_params, market, columns)
+    active = st.session_state[filters_key]
+
+    # Keep the URL shareable: one param per filter that differs from the default view
+    for name, value in screens.to_params(active, market, columns).items():
+        if value is None:
+            if name in st.query_params:
+                st.query_params.pop(name)
+        elif st.query_params.get(name) != value:
+            st.query_params[name] = value
+
+    presets = screens.presets_for(market, columns)
+    # The quick screen shows which preset the filters match, or none once they are edited
+    st.session_state[preset_key] = screens.matching_preset(active, presets)
+    sector_options = sorted(s for s in df['sector'].dropna().unique() if isinstance(s, str) and s) \
+        if 'sector' in df.columns else []
+
+    with container:
+        st.html(_CHIP_STYLES)
+        st.segmented_control(
+            'Quick screens', list(presets), key=preset_key, width='content',
+            on_change=_pick_preset, args=(filters_key, preset_key, presets),
+        )
+        st.selectbox(
+            'Add filter',
+            [spec.key for spec in screens.available_filters(market, columns) if spec.key not in active],
+            index=None, placeholder='+ Add filter', key=picker_key,
+            format_func=lambda k: f'{screens.SPECS[k].group} · {screens.SPECS[k].label}',
+            on_change=_add_filter, args=(filters_key, picker_key, market, market_slug),
+            label_visibility='collapsed', width=210,
+        )
+        for filter_key, value in list(active.items()):
+            spec = screens.SPECS.get(filter_key)
+            if spec is None or not spec.available(market, columns):
+                continue
+            chip = st.popover(spec.chip(value), key=_chip_key(market_slug, filter_key), on_change='rerun')
+            if chip.open:
+                with chip:
+                    _filter_editor(spec, value, filters_key, market_slug, sector_options)
+        if active:
+            st.button(
+                'Clear all', type='tertiary', key=f'screen_clear_{market_slug}',
+                on_click=_clear_filters, args=(filters_key,),
+            )
+    return active
+
+
+active_filters = render_filter_bar(filter_bar, final_df, sl)
+
+# ---------------------------------------------------------------------------
 # Cached compute pipeline — only re-runs when final_df changes
 # ---------------------------------------------------------------------------
 @st.cache_data(max_entries=24, ttl=6 * 60 * 60, show_spinner=False)
@@ -2160,9 +2264,8 @@ def get_processed_df(df, currency='IDR', rank_by='Balanced'):
 
 with full_table_section:
 
-    if is_syariah:
-        final_df = final_df[final_df['is_syariah'] == True]
-    final_df = filter_by_ownership(final_df, ownership_filter)
+    # Universe filters (Syariah, no BUMN) run before ranking, so Rank is recomputed among the stocks they keep
+    final_df = screens.apply(final_df, active_filters, 'universe')
 
     filtered_df = get_processed_df(final_df, currency, rank_by)
 
@@ -2178,35 +2281,8 @@ with full_table_section:
     display_df.insert(earning_pos + 1,  'earningTTMDisplay', display_df['earningTTM'] / divisor)
     display_df.insert(revenue_pos + 2,  'revenueTTMDisplay', display_df['revenueTTM'] / divisor)
 
-    # Filters narrow the visible rows only; Rank stays relative to the full list.
-    sector_options = sorted(s for s in filtered_df['sector'].unique() if isinstance(s, str) and s)
-    with filter_controls:
-        sector_filter = st.multiselect(
-            'Sector', sector_options, placeholder='All sectors', key=f'filter_sector_{sl}',
-        )
-        min_yield = st.number_input(
-            'Min. yield (%)', min_value=0.0, max_value=30.0, value=0.01, step=0.5,
-            key=f'filter_yield_{sl}', width=150,
-        )
-        min_div_years = st.number_input(
-            'Min. years paid', min_value=0, max_value=50, value=1, step=1,
-            key=f'filter_years_{sl}', width=150,
-        )
-        max_pe = st.number_input(
-            'Max. P/E', min_value=0.0, value=20.0, step=1.0, key=f'filter_pe_{sl}', width=150,
-            help='0 means no limit. Loss-making stocks (P/E of 0 or below) are hidden when a limit is set.',
-        )
-
-    filter_mask = pd.Series(True, index=display_df.index)
-    if sector_filter:
-        filter_mask &= display_df['sector'].isin(sector_filter)
-    if min_yield > 0:
-        filter_mask &= display_df['yield'] >= min_yield
-    if min_div_years > 0:
-        filter_mask &= display_df['numDividendYear'] >= min_div_years
-    if max_pe > 0:
-        filter_mask &= (display_df['peRatio'] > 0) & (display_df['peRatio'] <= max_pe)
-    display_df = display_df[filter_mask]
+    # View filters narrow the visible rows only; Rank stays relative to the full list.
+    display_df = screens.apply(display_df, active_filters, 'view')
 
     if True:
 

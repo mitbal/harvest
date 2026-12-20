@@ -410,12 +410,11 @@ def test_ownership_filter_hides_bumn_and_subsidiaries():
         index=['BBRI.JK', 'PTBA.JK', 'ASII.JK'],
     )
 
-    assert sp.filter_by_ownership(df, 'No BUMN (+Anak)').index.tolist() == ['ASII.JK']
-    assert len(sp.filter_by_ownership(df, 'All')) == 3
-    assert len(sp.filter_by_ownership(df, None)) == 3
+    assert sp.screens.apply(df, {'ownership': 'swasta'}, 'universe').index.tolist() == ['ASII.JK']
+    assert len(sp.screens.apply(df, {}, 'universe')) == 3
 
 
 def test_ownership_filter_ignores_tables_without_the_tag():
     df = pd.DataFrame({'price': [1.0]}, index=['BBRI.JK'])
 
-    assert sp.filter_by_ownership(df, 'No BUMN (+Anak)') is df
+    assert len(sp.screens.apply(df, {'ownership': 'swasta'}, 'universe')) == 1
