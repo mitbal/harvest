@@ -160,7 +160,6 @@ if pages.title not in st.session_state['visited_pages']:
 
 st.html("""
 <style>
-    @import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap');
     /* Apply primary color to all page titles (st.title → h1) */
     h1 {
         color: #064E3B !important;
@@ -170,7 +169,6 @@ st.html("""
     [class*="st-key-hv-ga-"] { display: none !important; }
 
     /* ---- Sidebar menu: light panel, small caps section labels, mint pill on the open page ---- */
-    [data-testid="stSidebarNav"] { font-family: 'Manrope', sans-serif; }
     [data-testid="stSidebarNavItems"] { padding-top: 0.5rem; }
     [data-testid="stNavSectionHeader"] {
         margin-top: 1.25rem;
@@ -210,6 +208,62 @@ st.html("""
     [data-testid="stSidebarNavLink"][href*="/dividend_play"] [data-testid="stIconMaterial"] {
         color: #8A4207 !important;
     }
+    /* Segmented controls: a soft track with the chosen option as a raised white button, like
+       the market switch in the table mockup. Streamlit 1.61 draws them as react-aria toggle
+       buttons, marked with data-variant and data-selected / data-hovered / data-focus-visible. */
+    [data-testid="stButtonGroup"] div:has(> button[data-variant="segmented_control"]) {
+        background-color: #E2E9E5;
+        border-radius: 11px;
+        padding: 3px;
+        gap: 2px;
+    }
+    button[data-variant="segmented_control"] {
+        border: 0 !important;
+        border-radius: 8px !important;
+        margin: 0 !important;
+        min-height: 2rem;
+        background-color: transparent !important;
+        color: #3C5148 !important;
+        font-weight: 700 !important;
+        box-shadow: none !important;
+    }
+    button[data-variant="segmented_control"] * { color: inherit !important; font-weight: inherit !important; }
+    button[data-variant="segmented_control"][data-hovered]:not([data-selected]):not([data-disabled]) {
+        background-color: rgba(255, 255, 255, 0.55) !important;
+        color: #10251D !important;
+    }
+    button[data-variant="segmented_control"][data-selected]:not([data-disabled]) {
+        background-color: #FFFFFF !important;
+        color: #073F2E !important;
+        box-shadow: 0 1px 2px rgba(16, 37, 29, 0.12) !important;
+    }
+    button[data-variant="segmented_control"][data-focus-visible] {
+        outline: 2px solid #073F2E !important;
+        outline-offset: 1px;
+    }
+    button[data-variant="segmented_control"][data-disabled] { opacity: 0.5; }
+
+    /* Pills keep their chip shape: mint when chosen, like the sidebar's open page */
+    button[data-variant="pills"][data-selected]:not([data-disabled]) {
+        background-color: #E3F1EB !important;
+        border-color: #9FD3BA !important;
+        color: #064E3B !important;
+    }
+    button[data-variant="pills"][data-selected] * { color: inherit !important; font-weight: 700 !important; }
+    button[data-variant="pills"][data-hovered]:not([data-selected]):not([data-disabled]) {
+        border-color: #073F2E !important;
+        color: #073F2E !important;
+    }
+
+    /* Screener: the bordered box holding the controls and the table becomes one white card.
+       Streamlit marks a container's border with a generated class only, so the box is found as
+       the innermost block around the table, whose wrapper carries its key as a class. */
+    [data-testid="stVerticalBlock"]:has([class*="st-key-screener_table_"]):not(:has([data-testid="stVerticalBlock"] [class*="st-key-screener_table_"])) {
+        background-color: #FFFFFF;
+        border-color: #DBE3DF !important;
+        border-radius: 16px !important;
+    }
+
     /* Links that open a new tab get an arrow */
     [data-testid="stSidebarNavLink"][target="_blank"]::after {
         content: "↗";

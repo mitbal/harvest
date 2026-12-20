@@ -3,8 +3,16 @@ base = "light"
 primaryColor = '#064E3B'
 backgroundColor = "#EFF1EF"
 # backgroundColor = '#F5F8F6'
-secondaryBackgroundColor = "#d7e0dd"
-dataframeHeaderBackgroundColor = '#d7e0dd'
+# White inputs with thin borders and Manrope, like the screener table and the static pages
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#10251D"
+linkColor = "#066642"
+font = "Manrope:https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap"
+borderColor = "#CBD9D2"
+showWidgetBorder = true
+baseRadius = "10px"
+dataframeHeaderBackgroundColor = '#F5F8F6'
+dataframeBorderColor = '#DBE3DF'
 showSidebarBorder = true
 
 [theme.sidebar]
