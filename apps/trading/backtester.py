@@ -33,6 +33,7 @@ ui.hero(
 )
 # Evidence is a dialog on Today's cards, not a view; older links with ?view=Evidence land on Today,
 # where their ?stock= opens the dialog.
+ui.enter_page("value_play")
 if st.query_params.get("view") == VIEW_EVIDENCE:
     st.query_params["view"] = VIEW_TODAY
 if "view" not in st.session_state:

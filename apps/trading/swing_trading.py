@@ -54,6 +54,7 @@ ui.hero('Trading · 1 to 10 sessions', 'Swing Trading',
         'or with a limit order below the close. Only setups that pass a walk-forward test are published.', 'bolt')
 # Initial values go through session state rather than `default`, because buttons below
 # also set them; a ?view= or ?stock= in the URL still wins.
+ui.enter_page('swing_play')
 if 'view' not in st.session_state:
     st.session_state['view'] = VIEW_EVIDENCE if 'stock' in st.query_params else VIEW_TODAY
 view = st.segmented_control(

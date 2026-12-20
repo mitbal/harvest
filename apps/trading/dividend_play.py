@@ -55,6 +55,7 @@ ui.hero('Trading · Around the ex-date', 'Dividend Play',
         'Every past ex-date is one trade, and the latest ones are held out.', 'payments')
 # Initial values go through session state rather than `default`, because buttons below
 # also set them; a ?view= or ?stock= in the URL still wins.
+ui.enter_page('dividend_play')
 if 'view' not in st.session_state:
     # ?stock=SYMBOL opens the evidence for that stock.
     st.session_state['view'] = VIEW_EVIDENCE if 'stock' in st.query_params else VIEW_TODAY

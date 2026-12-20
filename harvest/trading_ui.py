@@ -17,6 +17,21 @@ WIB = ZoneInfo('Asia/Jakarta')
 # Placeholder chips in the unlock card before it collapses the rest into '+N more'.
 MASKED_CHIPS = 6
 VIEW_TODAY, VIEW_EVIDENCE, VIEW_LAB = 'Today', 'Evidence', 'Lab'
+# The trading pages share the 'view' and 'stock' widget keys, so their ?view= and ?stock= links match.
+_PAGE_STATE_KEYS = ('view', 'stock')
+
+
+def enter_page(page: str) -> None:
+    """Forget the view and stock picked on another trading page.
+
+    Streamlit keeps a key's value when the next page draws a widget with the same key, so moving
+    from one page's Lab straight to another page would open that page on Lab too. A ?view= or
+    ?stock= in the URL still wins, because the widgets read the URL when they are drawn afresh.
+    """
+    if st.session_state.get('_trading_page') != page:
+        for key in _PAGE_STATE_KEYS:
+            st.session_state.pop(key, None)
+        st.session_state['_trading_page'] = page
 
 
 def short(symbol: str) -> str:
