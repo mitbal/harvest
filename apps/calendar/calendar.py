@@ -34,6 +34,8 @@ st.html("""
        outranks the shared card padding in page_ui, which is injected after this block */
     [data-testid="stMainBlockContainer"] .st-key-pdx-card-cal-controls { padding: 8px 16px; }
     [data-testid="stMainBlockContainer"] .st-key-pdx-card-cal-grid { padding: 14px 16px; }
+    /* Full Year: the same tight padding, so the 4x3 image fits the card inside the content width */
+    [data-testid="stMainBlockContainer"] .st-key-pdx-card-cal-year { padding: 14px 16px; }
     /* Previous/Next 32px tall instead of 40px, so the card's heading row is 32px */
     [data-testid="stMainBlockContainer"] :is(.st-key-cal_prev, .st-key-cal_next) button {
         min-height: 32px; padding-top: 0; padding-bottom: 0;
@@ -333,13 +335,13 @@ def card_heading(title, note=''):
     ui.render(f'<div class="pdx-hd"><div><h2 class="pdx-h2">{ui.esc(title)}</h2>{note_html}</div></div>')
 
 
-# Full-year calendar month size limits in pixels, the same as the live site before the redesign.
-# lesley 0.4.0 draws square date cells of min(width / 7, height / 6) = 33px (30px squares after
-# padding). On a 13" MacBook (1440x800 window, sidebar open) the image is ~975px wide, inside the
-# 980px content area. The page trims its top padding and title (see the style block at the top)
+# Full-year calendar month size limits in pixels. lesley 0.4.0 draws square date cells of
+# min(width / 7, height / 6) = 32px (29px squares after padding). On a 13" MacBook (1440x800 window,
+# sidebar open) the image is ~940px wide, so with the white card's 16px padding and border it fits
+# the 980px content area. The page trims its top padding and title (see the style block at the top)
 # so the image starts higher and the 4x3 grid fits the first screen on taller windows
 CALENDAR_MONTH_WIDTH = 250
-CALENDAR_MONTH_HEIGHT = 200
+CALENDAR_MONTH_HEIGHT = 192
 
 # Ticker after stock=, without the .JK suffix; allows class shares like BRK.B or BF-B
 TICKER_DISPLAY_PATTERN = r"[?&]stock=([A-Z0-9.\-]+?)(?:\.JK)?$"
@@ -481,10 +483,12 @@ if view_control == 'Full Year':
     # One fixed 4x3 image, color key and title underneath, so it can be screenshotted and shared as is.
     # Sized to fill the content width beside the open sidebar on a 1440px-wide (13" MacBook) window
     # while the whole grid still fits in one screen height
-    st.altair_chart(
-        full_year_chart(df, sl, closed_dates, f'Dividend Calendar {projected_year} · {sl}'),
-        width='content', theme=None,
-    )
+    # In a white card like the other views, as wide as the image; the chart itself stays transparent
+    with ui.card('cal-year', width='content'):
+        st.altair_chart(
+            full_year_chart(df, sl, closed_dates, f'Dividend Calendar {projected_year} · {sl}'),
+            width='content', theme=None,
+        )
     # Below the image, so the grid still starts as high and fits the first screen. The image is the
     # same chart rendered on the server (server.py's /share/calendar routes) with the site name on it
     _share = share.parse_share_id(share.make_share_id(exch, selected_year, syariah=syariah_only))

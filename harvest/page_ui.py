@@ -298,12 +298,13 @@ def split(key: str, wide_left: bool = False):
     return left, right
 
 
-def card(key: str, gap='small'):
+def card(key: str, gap='small', width='stretch'):
     """A white bordered card that native Streamlit elements can be placed in.
 
-    gap is st.container's gap between the card's elements ('small', 1rem, by default).
+    gap is st.container's gap between the card's elements ('small', 1rem, by default); width is
+    st.container's width: 'stretch' fills the column, 'content' shrinks the card to what it holds.
     """
-    return st.container(key=f'pdx-card-{key}', gap=gap)
+    return st.container(key=f'pdx-card-{key}', gap=gap, width=width)
 
 
 # ---------------------------------------------------------------------------

@@ -47,10 +47,10 @@ _MIN_YEAR, _MAX_YEAR = 2000, 2100
 IMAGE_WIDTH, IMAGE_HEIGHT = 2400, 1260
 _RENDER_SCALE = 2
 _IMAGE_PADDING = 28  # chart pixels around the grid, before scaling
-_BACKGROUND = cs.CHART_SURFACE  # the page canvas the calendar greens were picked against
+_BACKGROUND = '#FFFFFF'  # white, like the card the page draws the calendar in
 
 # The same per-month size limits the page uses (CALENDAR_MONTH_WIDTH/HEIGHT in calendar.py)
-_MONTH_WIDTH, _MONTH_HEIGHT = 250, 200
+_MONTH_WIDTH, _MONTH_HEIGHT = 250, 192
 
 
 @dataclass(frozen=True)

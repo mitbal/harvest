@@ -1040,8 +1040,8 @@ def month_plot(dates, values, labels=None, month=1, closed_dates=None, show_date
     return alt.layer(*layers)
 
 
-# Saturated greens from a light shade that still stands out on the page background (#EFF1EF)
-# to the brand's dark green; Matplotlib's 'Greens' starts near white and vanished on the background
+# Saturated greens from a light shade that still stands out on the white calendar card (and the
+# #EFF1EF page background) to the brand's dark green; Matplotlib's 'Greens' starts near white and vanished
 DIVIDEND_CALENDAR_COLORS = ['#B5E0A8', '#8ED288', '#5FBB6A', '#3C9F55', '#2A8547', '#1E6B3A', '#14532D']
 
 
