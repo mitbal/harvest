@@ -155,7 +155,7 @@ class TestPage:
         assert '"@type": "ItemList"' in html
         assert '"@type": "FAQPage"' in html
         assert 'Cara kami menghitung ranking' in html
-        assert "sendBeacon('/visit/page'" in html
+        assert 'sendBeacon' not in html
         assert 'noindex' not in html
 
     def test_list_pages_link_each_other_and_the_sectors(self, client):

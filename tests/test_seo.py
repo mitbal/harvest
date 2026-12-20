@@ -70,8 +70,6 @@ def client():
             Route('/stock_picker/{ticker}', server.stock_page),
             Route('/stock_picker', streamlit_stub),
             Route('/simulator', streamlit_stub),
-            Route('/visit/page', server.visit_beacon, methods=['POST']),
-            Route('/visit/stock_page', server.visit_beacon, methods=['POST']),
         ],
         middleware=[Middleware(server.AppCanonicalMiddleware)],
     )
@@ -256,74 +254,9 @@ class TestVisitLog:
     def test_crawlers_and_scripts_are_bots(self, ua):
         assert server.is_probable_bot(ua, today=self.TODAY)
 
-    BROWSER = {'user-agent': f'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{server.current_chrome_major() - 2}.0.0.0 Mobile Safari/537.36'}
-
-    def test_serving_the_page_does_not_log(self, client):
-        with patch.object(server.visit_logger, 'info') as log:
-            response = client.get('/stock_picker/bbca', headers=self.BROWSER)
-        assert response.status_code == 200
-        assert "sendBeacon('/visit/page'" in response.text
-        log.assert_not_called()
-
-    def test_beacon_from_browser_is_logged(self, client):
-        with patch.object(server.visit_logger, 'info') as log:
-            response = client.post('/visit/stock_page', content='/stock_picker/bbca?utm_source=ig&utm_campaign=sept', headers=self.BROWSER)
-        assert response.status_code == 204
-        log.assert_called_once_with(
-            f"VISIT | page=stock_page/BBCA.JK | utm_source=ig | utm_campaign=sept | ua={self.BROWSER['user-agent']}")
-
-    def test_beacon_from_bot_is_not_logged(self, client):
-        with patch.object(server.visit_logger, 'info') as log:
-            response = client.post('/visit/stock_page', content='/stock_picker/bbca', headers={'user-agent': 'Googlebot/2.1'})
-        assert response.status_code == 204
-        log.assert_not_called()
-
-    @pytest.mark.parametrize('body', ['', '/', '/porto', '/stock_picker/', '/stock_picker/bb%0Aca', '/stock_picker/' + 'a' * 50])
-    def test_beacon_ignores_other_paths(self, client, body):
-        with patch.object(server.visit_logger, 'info') as log:
-            client.post('/visit/stock_page', content=body, headers=self.BROWSER)
-        log.assert_not_called()
-
-    def test_beacon_query_cannot_inject_log_lines(self, client):
-        with patch.object(server.visit_logger, 'info') as log:
-            client.post('/visit/stock_page', content='/stock_picker/bbca?x=1%0AVISIT | page=fake', headers=self.BROWSER)
-        assert '\n' not in log.call_args.args[0]
-
-    def test_robots_keeps_crawlers_off_the_beacon(self, client):
-        assert 'Disallow: /visit/' in client.get('/robots.txt').text
-
-    def test_old_beacon_path_still_logs(self, client):
-        # Stock pages cached before the beacon moved keep posting to /visit/stock_page
-        with patch.object(server.visit_logger, 'info') as log:
-            client.post('/visit/stock_page', content='/stock_picker/bbca', headers=self.BROWSER)
-        log.assert_called_once_with(f"VISIT | page=stock_page/BBCA.JK | ua={self.BROWSER['user-agent']}")
-
-    def test_calendar_page_view_is_logged_with_its_path(self, client):
-        with patch.object(server.visit_logger, 'info') as log:
-            client.post('/visit/page', content='/kalender-dividen/2026/desember?utm_source=reddit', headers=self.BROWSER)
-        log.assert_called_once_with(
-            f"VISIT | page=static/kalender-dividen/2026/desember | utm_source=reddit | ua={self.BROWSER['user-agent']}")
-
-    @pytest.mark.parametrize('path, page', [
-        ('/stock_picker/bbca', 'stock_page/BBCA.JK'),
-        ('/stock_picker/BBCA', 'stock_page/BBCA.JK'),
-        ('/kalender-dividen', 'static/kalender-dividen'),
-        ('/kalender-dividen/2027', 'static/kalender-dividen/2027'),
-        ('/kalender-dividen/2026/desember', 'static/kalender-dividen/2026/desember'),
-        ('/kalender-dividen/2026/<script>', None),
-        ('/kalender-dividen/26', None),
-        ('/kalender-dividen/', None),
-        ('/saham-dividen', 'static/saham-dividen'),
-        ('/saham-dividen/syariah', 'static/saham-dividen/syariah'),
-        ('/saham-dividen/sektor/konsumer-non-primer', 'static/saham-dividen/sektor/konsumer-non-primer'),
-        ('/saham-dividen/<b>', None),
-        ('/simulator', None),
-    ])
-    def test_beacon_page(self, path, page):
-        assert server.beacon_page(path) == page
-
-    def test_not_found_page_sends_no_beacon(self, client):
-        assert 'sendBeacon' not in client.get('/stock_picker/zzzz').text
+    def test_static_pages_send_no_visit_beacon(self, client):
+        # Static page views are no longer logged: JS-running scrapers drowned out the app's own VISIT log.
+        assert 'sendBeacon' not in client.get('/stock_picker/bbca').text
 
 
 class TestSiteStructure:

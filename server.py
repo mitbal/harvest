@@ -6,7 +6,7 @@ import re
 import logging
 from datetime import date
 from pathlib import Path
-from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit
+from urllib.parse import parse_qs
 
 import streamlit as st
 from starlette.concurrency import run_in_threadpool
@@ -15,11 +15,9 @@ from starlette.responses import FileResponse, HTMLResponse, RedirectResponse, Re
 from starlette.routing import Route
 
 from harvest import seo, seo_calendar, seo_screener, share, webhooks
-from harvest.utils import setup_logging
 
 
 logger = logging.getLogger('seo')
-visit_logger = setup_logging('tracking')
 STATIC_DIR = Path(__file__).resolve().parent / 'static'
 
 # Pages the edge/browser may cache briefly; data only changes daily.
@@ -112,7 +110,6 @@ async def stock_page(request):
     if html is None:
         return HTMLResponse(seo.render_not_found(slug), status_code=404)
 
-    # The VISIT log comes from the page's beacon (visit_beacon), so HTML-only scrapers never reach it.
     return HTMLResponse(html, headers=_CACHE_HEADERS)
 
 
@@ -154,49 +151,6 @@ async def screener_page(request):
         query = f'?{request.url.query}' if request.url.query else ''
         return RedirectResponse(f'{body}{query}', status_code=301)
     return HTMLResponse(body, status_code=status, headers=_CACHE_HEADERS if status == 200 else None)
-
-
-# Static pages whose views the beacon logs: path pattern -> the ``page=`` value of the VISIT log line.
-# Stock pages keep the ``stock_page/BBCA.JK`` shape that older logs use; other pages log their own path.
-# Each new static page adds its pattern here.
-_BEACON_PAGES = [
-    (re.compile(r'/stock_picker/([A-Za-z0-9]{1,12})'), lambda m: f'stock_page/{seo.slug_to_symbol(m.group(1))}'),
-    (re.compile(r'/kalender-dividen(?:/\d{4}(?:/[a-z]{3,9})?)?'), lambda m: f'static{m.group(0)}'),
-    (re.compile(r'/saham-dividen(?:/[a-z-]{3,20}(?:/[a-z-]{3,25})?)?'), lambda m: f'static{m.group(0)}'),
-]
-
-
-def beacon_page(path):
-    """The ``page=`` value for a static page path, or None when the path isn't a page we log."""
-    for pattern, page in _BEACON_PAGES:
-        match = pattern.fullmatch(path)
-        if match:
-            return page(match)
-    return None
-
-
-async def visit_beacon(request):
-    """Log a static page view, posted by the page's script once it runs in a browser.
-
-    The body is the page's own path and query, e.g. ``/stock_picker/bbca?utm_source=ig``.
-    Anyone can post here, so the input is checked against ``_BEACON_PAGES`` and re-encoded before it
-    reaches the log.
-    """
-    user_agent = request.headers.get('user-agent', '')
-    body = (await request.body())[:1024].decode('utf-8', 'replace')
-    url = urlsplit(body)
-    page = beacon_page(url.path)
-    if page is None or is_probable_bot(user_agent):
-        return Response(status_code=204)
-
-    # Same shape as main.py's VISIT log; no session here, so log the user agent to tell crawlers apart.
-    log_msg = f'VISIT | page={page}'
-    query = urlencode(parse_qsl(url.query))
-    if query:
-        log_msg += f' | {query.replace("&", " | ")}'
-    log_msg += f' | ua={user_agent}'
-    visit_logger.info(log_msg)
-    return Response(status_code=204)
 
 
 async def calendar_share_png(request):
@@ -316,9 +270,6 @@ app = st.App(
         Route('/saham-dividen', screener_page),
         Route('/saham-dividen/sektor/{sector}', screener_page),
         Route('/saham-dividen/{list}', screener_page),
-        Route('/visit/page', visit_beacon, methods=['POST']),
-        # Stock pages cached before the beacon moved to /visit/page still post here.
-        Route('/visit/stock_page', visit_beacon, methods=['POST']),
         *SHARE_ROUTES,
         Route('/webhooks/bmc', webhooks.bmc_webhook, methods=['POST']),
         Route('/webhooks/trakteer', webhooks.trakteer_webhook, methods=['POST']),

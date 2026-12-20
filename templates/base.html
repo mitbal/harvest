@@ -228,11 +228,5 @@
       </div>
     </footer>
   </div>
-  {% block beacon %}
-  <script>
-    // Visits are logged from here, not when the HTML is served, so scrapers that never run scripts stay out of the log.
-    navigator.sendBeacon && navigator.sendBeacon('/visit/page', location.pathname + location.search);
-  </script>
-  {% endblock %}
 </body>
 </html>
