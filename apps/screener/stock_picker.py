@@ -26,6 +26,7 @@ from harvest import chart_style as cs
 from harvest import dscore
 from harvest.dscore import MC_PENALTY_MIDPOINT
 from harvest import page_ui as ui
+from harvest.screener_table import screener_table
 from harvest.utils import setup_logging
 
 
@@ -154,7 +155,9 @@ def get_div_score_table(key='jkse_div_score', show_spinner='Downloading dividend
 
     cp_df = hd.get_company_profile(final_df['stock'].to_list())
     final_df.drop(columns=['price'], inplace=True)
-    final_df = final_df.merge(cp_df[['price', 'changes', 'beta']], left_on='stock', right_on='symbol')
+    profile_cols = [c for c in ['price', 'changes', 'beta', 'companyName'] if c in cp_df.columns]
+    final_df = final_df.drop(columns=[c for c in ['companyName'] if c in final_df.columns])
+    final_df = final_df.merge(cp_df[profile_cols], left_on='stock', right_on='symbol')
 
     return final_df.set_index('stock')
 
@@ -2105,7 +2108,7 @@ table_preset_slot = table_controls.container(width='content')
 # ---------------------------------------------------------------------------
 _KEEP_COLS = [
     # Identifiers / display
-    'price', 'changes', 'sector', 'industry', 'mktCap', 'ipoDate',
+    'companyName', 'price', 'changes', 'sector', 'industry', 'mktCap', 'ipoDate',
     # Dividend
     'yield', 'lastDiv', 'scoreDiv', 'avgFlatAnnualDivIncrease', 'numDividendYear',
     'positiveYear', 'numOfYear', 'maximumCutPct', 'max10CutPct', 'cum10CutPct',
@@ -2163,22 +2166,8 @@ with full_table_section:
 
     filtered_df = get_processed_df(final_df, currency, rank_by)
 
-    if sl == 'JKSE':
-        divisor = 1_000_000_000_000
-        price_format = '%,.0f'
-        mcap_label = 'Market Cap (T IDR)'
-        mcap_format = '%,.2f T'
-        earning_label = 'Earning TTM (T IDR)'
-        revenue_label = 'Revenue TTM (T IDR)'
-        fin_format = '%,.2f T'
-    else:
-        divisor = 1_000_000_000
-        price_format = '%,.2f'
-        mcap_label = 'Market Cap (B USD)'
-        mcap_format = '%,.2f B'
-        earning_label = 'Earning TTM (B USD)'
-        revenue_label = 'Revenue TTM (B USD)'
-        fin_format = '%,.2f B'
+    # Market cap, earning and revenue are shown in trillions of IDR or billions of USD
+    divisor = 1_000_000_000_000 if sl == 'JKSE' else 1_000_000_000
 
     # Build display-only columns without mutating the cached filtered_df
     display_df = filtered_df.copy()
@@ -2221,171 +2210,45 @@ with full_table_section:
 
     if True:
 
-        cfig={  # noqa: E225
-            'Rank': st.column_config.NumberColumn(
-                'Rank',
-                help=f'Rank based on the {rank_by} Dividend Score',
-                format='%d',
-            ),
-            'stock': st.column_config.TextColumn(
-                'Stock',
-                help='Stock Code',
-            ),
-            'is_syariah': st.column_config.CheckboxColumn(
-                'Syariah',
-                help='Is the stock Syariah?',
-                default=False,
-            ),
-            'price': st.column_config.NumberColumn(
-                'Price',
-                help='Current Stock Price',
-                format=price_format,
-            ),
-            'beta': st.column_config.NumberColumn(
-                'Beta',
-                help='Stock Beta (Risk relative to market)',
-                format='%.2f',
-            ),
-            'yield': st.column_config.NumberColumn(
-                'Dividend Yield',
-                help='The dividend yield on the current price (in pct)',
-                min_value=0,
-                max_value=100,
-                step=0.01,
-                format='%,.02f',
-            ),
-            'sector': st.column_config.TextColumn(
-                'Sector',
-                help='The sector of the stock',
-            ),
-            'industry': st.column_config.TextColumn(
-                'Industry',
-                help='The industry of the stock',
-            ),
-            'mktCap': None,
-            'mktCapDisplay': st.column_config.NumberColumn(
-                mcap_label,
-                help='Market Capitalization on the current price',
-                format=mcap_format,
-            ),
-            'ipoDate': st.column_config.DateColumn(
-                'IPO Date',
-                help='IPO Date',
-            ),
-            'revenueGrowth': st.column_config.NumberColumn(
-                'Revenue Growth',
-                help='Average revenue growth in the last 5 years',
-                format='%,.02f',
-            ),
-            'revenueGrowthTTM': st.column_config.NumberColumn(
-                'Revenue Growth (TTM)',
-                help='Revenue growth in the last twelve months',
-                format='%,.02f',
-            ),
-            'netIncomeGrowth': st.column_config.NumberColumn(
-                'Income Growth',
-                help='Average net income growth in the last 5 years',
-                format='%,.02f',
-            ),
-            'netIncomeGrowthTTM': st.column_config.NumberColumn(
-                'Income Growth (TTM)',
-                help='Net income growth in the last twelve months',
-                format='%,.02f',
-            ),
-            'medianProfitMargin': st.column_config.NumberColumn(
-                'Profit Margin',
-                help='Median profit margin in the last 5 years',
-                format='%,.02f',
-            ),
-            'avgFlatAnnualDivIncrease': st.column_config.NumberColumn(
-                'Dividend Growth',
-                help='Average annual dividend increase in the last 5 years',
-                format='%,.02f',
-            ),
-            'numOfYear': st.column_config.NumberColumn(
-                'Num of Year',
-                help='Number of years the stock has been listed',
-                format='%,d',
-            ),
-            'numDividendYear': st.column_config.NumberColumn(
-                'Num of Dividend Year',
-                help='Number of years the stock has paid dividend',
-                format='%,d',
-            ),
-            'positiveYear': st.column_config.NumberColumn(
-                'Positive Year',
-                help='Number of years the stock has increased dividend',
-                format='%,d',
-            ),
-            'score': st.column_config.NumberColumn(
-                'Score',
-                help='Score of the stock',
-                format='%,.02f',
-            ),
-            'DScore': st.column_config.NumberColumn(
-                'Dividend Score',
-                help=RANK_HELP[rank_by],
-                format='%,.02f',
-            ),
-            'lastDiv': st.column_config.NumberColumn(
-                'Last Dividend',
+        fin_suffix = ' T' if sl == 'JKSE' else ' B'
+        currency_word = 'trillion IDR' if sl == 'JKSE' else 'billion USD'
+        # One entry per table column: label, tooltip and how the cell is drawn (see harvest.screener_table).
+        column_specs = {
+            'Rank': dict(label='#', kind='rank', help=f'Rank based on the {rank_by} Dividend Score'),
+            'price': dict(label='Price', help='Current Stock Price', decimals=0 if sl == 'JKSE' else 2, strong=True),
+            'lastDiv': dict(
+                label='Last div',
                 help='Total ordinary dividends per share for the latest finalized fiscal year. '
                      'Dividend yield is this amount divided by the current price.',
-                format='%,.02f',
+                decimals=2,
             ),
-            'earningTTM': None,
-            'earningTTMDisplay': st.column_config.NumberColumn(
-                earning_label,
-                help='Earning in the last twelve months',
-                format=fin_format,
-            ),
-            'revenueTTM': None,
-            'revenueTTMDisplay': st.column_config.NumberColumn(
-                revenue_label,
-                help='Revenue in the last twelve months',
-                format=fin_format,
-            ),
-            'peRatio': st.column_config.NumberColumn(
-                'PE Ratio',
-                help='Price to Earnings Ratio',
-                format='%,.2f'
-            ),
-            'psRatio': st.column_config.NumberColumn(
-                'PS Ratio',
-                help='Price to Sales/Revenue Ratio',
-                format='%.2f'
-            ),
-            'return_7d': st.column_config.NumberColumn(
-                '7D Price Return',
-                help='Price return in the last week',
-                format='%.2f%%',
-            ),
-            'return_1m': st.column_config.NumberColumn(
-                '1M Price Return',
-                help='Price return in the last month',
-                format='%.2f%%',
-            ),
-            'return_1y': st.column_config.NumberColumn(
-                '1Y Price Return',
-                help='Price return in the last 1 year',
-                format='%.2f%%',
-            ),
-            'return_10y': st.column_config.NumberColumn(
-                '10Y Price Return',
-                help='Price return in the last 10 years',
-                format='%.2f%%',
-            ),
-            'total_return_1y': st.column_config.NumberColumn(
-                'Total 1Y Return',
-                help='Total return (Price + Dividend) in the last 1 year',
-                format='%.2f%%',
-            ),
-            'total_return_10y': st.column_config.NumberColumn(
-                'Total 10Y Return',
-                help='Total return (Price + Dividend) in the last 10 years',
-                format='%.2f%%',
-            )
-
+            'yield': dict(label='Div yield', kind='yield', help='The dividend yield on the current price (in pct)'),
+            'DScore': dict(label='Dividend score', kind='score', help=RANK_HELP[rank_by]),
+            'numDividendYear': dict(label='Years paid', decimals=0, help='Number of years the stock has paid dividend'),
+            'peRatio': dict(label='P/E', help='Price to Earnings Ratio'),
+            'psRatio': dict(label='P/S', help='Price to Sales/Revenue Ratio'),
+            'medianProfitMargin': dict(label='Profit margin', kind='pct', help='Median profit margin in the last 5 years'),
+            'sector': dict(label='Sector', kind='sector', help='The sector of the stock'),
+            'industry': dict(label='Industry', kind='text', help='The industry of the stock'),
+            'mktCapDisplay': dict(label='Market cap', suffix=fin_suffix,
+                                  help=f'Market Capitalization on the current price, in {currency_word}'),
+            'revenueGrowth': dict(label='Revenue growth', kind='signed',
+                                  help='Average revenue growth in the last 5 years'),
+            'netIncomeGrowth': dict(label='Income growth', kind='signed',
+                                    help='Average net income growth in the last 5 years'),
+            'earningTTMDisplay': dict(label='Earning TTM', suffix=fin_suffix,
+                                      help=f'Earning in the last twelve months, in {currency_word}'),
+            'revenueTTMDisplay': dict(label='Revenue TTM', suffix=fin_suffix,
+                                      help=f'Revenue in the last twelve months, in {currency_word}'),
+            'beta': dict(label='Beta', help='Stock Beta (Risk relative to market)'),
+            'return_7d': dict(label='7D', kind='signed', help='Price return in the last week'),
+            'return_1m': dict(label='1M', kind='signed', help='Price return in the last month'),
+            'return_1y': dict(label='1Y', kind='signed', help='Price return in the last 1 year'),
+            'return_10y': dict(label='10Y', kind='signed', help='Price return in the last 10 years'),
+            'total_return_1y': dict(label='Total 1Y', kind='signed',
+                                    help='Total return (Price + Dividend) in the last 1 year'),
+            'total_return_10y': dict(label='Total 10Y', kind='signed',
+                                     help='Total return (Price + Dividend) in the last 10 years'),
         }
 
         table_preset = table_preset_slot.segmented_control(
@@ -2402,13 +2265,13 @@ with full_table_section:
                 f'Showing {len(display_df):,} of {len(filtered_df):,} stocks. '
                 'Rank is relative to the full list.'
             )
-        event = st.dataframe(
+        selected_input_key = 'stock_picker_input_jkse' if sl == 'JKSE' else 'stock_picker_input_us'
+        clicked_stock = screener_table(
             display_df,
-            selection_mode=['single-row'],
-            on_select='rerun',
-            column_config=cfig,
-            column_order=column_order,
-            width='stretch',
+            [dict(key=column, **column_specs[column]) for column in column_order if column in column_specs],
+            key=f'screener_table_{sl}',
+            selected=st.session_state.get(selected_input_key),
+            logo_base=_LOGO_BASE.get(sl),
         )
 
 
@@ -2428,9 +2291,8 @@ def _normalize_ticker(ticker):
     return ticker
 
 
-row_stock = None
-if len(event.selection['rows']) > 0:
-    row_stock = display_df.iloc[event.selection['rows'][0]].name
+# The table reports a click once, on the rerun it causes; otherwise this is None.
+row_stock = clicked_stock
 url_stock = st.query_params.get('stock')
 
 incoming = None
