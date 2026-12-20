@@ -311,46 +311,54 @@ def _calculate_stock_ratings_cached(stock_name, data_version, _ranking_df, _stoc
     stock_data = _stock_data
 
     # 1. Valuation Rating (inverted PE, lower is better)
-    positive_pe_mask = ranking_df['peRatio'] > 0
+    # Every stock with a P/E counts. A zero or negative P/E (a loss) ranks below every positive one,
+    # so those stocks score 0 and a positive P/E is better than all of them plus the positive P/Es
+    # above it. Stocks without a P/E are left out.
+    pe = pd.to_numeric(ranking_df['peRatio'], errors='coerce')
+    rated_pe = pe[np.isfinite(pe)]
+    positive_pe = rated_pe[rated_pe > 0]
+    loss_count = len(rated_pe) - len(positive_pe)
     val_score_series = pd.Series(0.0, index=ranking_df.index)
-    if positive_pe_mask.any():
-        positive_ranks = ranking_df.loc[positive_pe_mask, 'peRatio'].rank(pct=True, ascending=False)
-        val_score_series.loc[positive_pe_mask] = positive_ranks * 100
+    if len(positive_pe):
+        # 1 for the highest P/E up to len(positive_pe) for the lowest, so the cheapest stock scores 100.
+        positive_ranks = positive_pe.rank(ascending=False)
+        val_score_series.loc[positive_pe.index] = (loss_count + positive_ranks) / len(rated_pe) * 100
 
     if stock_name in val_score_series.index:
         val_score = val_score_series[stock_name]
     else:
-        if stock_data['peRatio'] > 0:
-            passing = ranking_df[ranking_df['peRatio'] > 0]
-            if not passing.empty:
-                better_than = passing[passing['peRatio'] > stock_data['peRatio']].shape[0]
-                val_score = better_than / len(passing) * 100
-            else:
-                val_score = 0
+        stock_pe = pd.to_numeric(stock_data['peRatio'], errors='coerce')
+        if np.isfinite(stock_pe) and stock_pe > 0 and len(rated_pe):
+            better_than = loss_count + (positive_pe > stock_pe).sum()
+            val_score = better_than / len(rated_pe) * 100
         else:
             val_score = 0
 
     # 2. Dividend Rating (Consistency & Yield)
-    # Gate on yield > 0: non-payers score 0, and ranks are computed only among
-    # payers so any dividend-paying stock strictly outranks a zero-yield one.
-    pos_yield_mask  = ranking_df['yield'] > 0
+    # Every stock with a yield counts. Non-payers (yield 0) rank below every payer, so they score 0
+    # and a payer is better than all of them plus the payers it beats on years paid and on yield.
+    # Stocks without a yield are left out.
+    yields = pd.to_numeric(ranking_df['yield'], errors='coerce')
+    rated_yield = yields[np.isfinite(yields)]
+    payer_index = rated_yield[rated_yield > 0].index
+    non_payer_count = len(rated_yield) - len(payer_index)
     div_score_series = pd.Series(0.0, index=ranking_df.index)
-    if pos_yield_mask.any():
-        payer_dy_rank = ranking_df.loc[pos_yield_mask, 'numDividendYear'].rank(pct=True)
-        payer_y_rank  = ranking_df.loc[pos_yield_mask, 'yield'].rank(pct=True)
-        div_score_series.loc[pos_yield_mask] = (payer_dy_rank + payer_y_rank) / 2 * 100
+    if len(payer_index):
+        payer_dy_rank = ranking_df.loc[payer_index, 'numDividendYear'].rank()
+        payer_y_rank  = ranking_df.loc[payer_index, 'yield'].rank()
+        div_score_series.loc[payer_index] = (
+            ((non_payer_count + payer_dy_rank) + (non_payer_count + payer_y_rank)) / 2 / len(rated_yield) * 100
+        )
 
     if stock_name in div_score_series.index:
         div_score = div_score_series[stock_name]
     else:
-        if stock_data['yield'] > 0:
-            payers = ranking_df[ranking_df['yield'] > 0]
-            if not payers.empty:
-                dy_rank = (payers['numDividendYear'] < stock_data['numDividendYear']).mean()
-                y_rank  = (payers['yield'] < stock_data['yield']).mean()
-                div_score = (dy_rank + y_rank) / 2 * 100
-            else:
-                div_score = 0
+        stock_yield = pd.to_numeric(stock_data['yield'], errors='coerce')
+        if np.isfinite(stock_yield) and stock_yield > 0 and len(rated_yield):
+            payers = ranking_df.loc[payer_index]
+            dy_better = non_payer_count + (payers['numDividendYear'] < stock_data['numDividendYear']).sum()
+            y_better  = non_payer_count + (payers['yield'] < stock_yield).sum()
+            div_score = (dy_better + y_better) / 2 / len(rated_yield) * 100
         else:
             div_score = 0
 
@@ -590,12 +598,12 @@ def _score_card_head_html(title, score):
     out_of = '<span style="font-size:15px;font-weight:700;color:#5c6d66">/100</span>' if rated else ''
     width = max(2, min(100, round(score))) if rated else 0
     return (
-        '<div style="font-family:Manrope,sans-serif;display:flex;flex-direction:column;gap:8px">'
+        '<div style="font-family:Manrope,sans-serif;display:flex;flex-direction:column;gap:6px">'
         '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">'
         f'<span style="font-size:15px;font-weight:800;letter-spacing:-.01em;color:#10251d">{esc(title)}</span>'
         f'<span style="font-size:12px;font-weight:700;padding:3px 10px;border-radius:99px;background:{bg};'
         f'color:{fg};white-space:nowrap">{esc(band_label)}</span></div>'
-        f'<div style="font-size:34px;font-weight:800;letter-spacing:-.03em;line-height:1;color:#10251d">'
+        f'<div style="font-size:28px;font-weight:800;letter-spacing:-.03em;line-height:1;color:#10251d">'
         f'{value}{out_of}</div>'
         '<div style="height:6px;border-radius:3px;background:#e2e9e5">'
         f'<div style="width:{width}%;height:6px;border-radius:3px;background:#073f2e"></div></div>'
@@ -610,12 +618,12 @@ def _score_rows_html(rows):
     for label, value in rows.items():
         shown = f'{value:,.2f}' if isinstance(value, float) else str(value)
         lines.append(
-            '<div style="display:flex;justify-content:space-between;gap:12px;padding:6px 0;'
+            '<div style="display:flex;justify-content:space-between;gap:12px;padding:3px 0;'
             'border-bottom:1px solid #edf1ef">'
             f'<span style="color:#5c6d66">{esc(label)}</span>'
             f'<span style="color:#10251d;font-weight:700;text-align:right">{esc(shown)}</span></div>'
         )
-    return f'<div style="font-family:Manrope,sans-serif;font-size:13.5px">{"".join(lines)}</div>'
+    return f'<div style="font-family:Manrope,sans-serif;font-size:13px">{"".join(lines)}</div>'
 
 
 def render_rating_card(title, score, metrics_dict, chart=None, color=None, key=None):
@@ -647,9 +655,12 @@ def render_dashboard_view(stock_name, filtered_df, fin, cp_df, price_df, sdf, n_
     # Row 1
     r1c1, r1c2, r1c3 = st.columns(3)
     
-    # Tall enough for the Dividend card: head, three rows and two stacked charts
-    card_height = 480
-    with r1c1.container(key='score-card-overall', height=card_height, border=False):
+    # Short enough for both rows to fit on one screen for a screenshot; still tall enough for the
+    # Dividend card's head, three rows and two stacked charts.
+    card_height = 320
+    single_chart_height = 110
+    stacked_chart_height = 50
+    with r1c1.container(key='score-card-overall', height=card_height, border=False, gap='xsmall'):
         score = ratings['overall']
         color = get_rating_color(score)
         st.html(_score_card_head_html('Overall rating', score))
@@ -659,25 +670,30 @@ def render_dashboard_view(stock_name, filtered_df, fin, cp_df, price_df, sdf, n_
             value if np.isfinite(value) else None
             for value in [ratings['valuation'], ratings['dividend'], ratings['growth'], ratings['profitability'], ratings['sector']]
         ]
-        st.html(hp.plot_radar_chart(categories, data, color=color))
+        st.html(hp.plot_radar_chart(categories, data, color=color, max_width=300))
         
-    with r1c2.container(key='score-card-valuation', height=card_height, border=False):
+    with r1c2.container(key='score-card-valuation', height=card_height, border=False, gap='xsmall'):
         color = get_rating_color(ratings['valuation'])
-        dist_chart = hp.plot_card_distribution(filtered_df, 'peRatio', metrics['pe'], color=color)
+        # Loss-making stocks have a negative P/E that says nothing about price, so the curve leaves them out.
+        positive_pe_df = filtered_df[filtered_df['peRatio'] > 0]
+        dist_chart = hp.plot_card_distribution(positive_pe_df, 'peRatio', metrics['pe'], color=color,
+                                               height=single_chart_height)
         render_rating_card('Valuation', ratings['valuation'], {
             'Current P/E': metrics['pe'],
             'Assessment': 'Better than {:.0f}% of stocks'.format(ratings['valuation'])
         }, chart=dist_chart, color=color, key=f"chart_val_{stock_name}")
         
-    with r1c3.container(key='score-card-dividend', height=card_height, border=False):
+    with r1c3.container(key='score-card-dividend', height=card_height, border=False, gap='xsmall'):
         color = get_rating_color(ratings['dividend'])
         
         zero_yield_stocks = (filtered_df['yield'] == 0).sum()
         yield_df = filtered_df[filtered_df['yield'] > 0]
         
-        yield_chart = hp.plot_card_distribution(yield_df, 'yield', metrics['yield'], color=color, height=80)
-        years_chart = hp.plot_card_histogram(yield_df, 'numDividendYear', metrics['div_years'], color=color, height=80)
-        dist_chart = (yield_chart & years_chart)
+        yield_chart = hp.plot_card_distribution(yield_df, 'yield', metrics['yield'], color=color,
+                                                height=stacked_chart_height)
+        years_chart = hp.plot_card_histogram(yield_df, 'numDividendYear', metrics['div_years'], color=color,
+                                             height=stacked_chart_height)
+        dist_chart = alt.vconcat(yield_chart, years_chart, spacing=8)
         render_rating_card('Dividend', ratings['dividend'], {
             'Yield': f"{metrics['yield']:.2f}%",
             'Years paid': f"{metrics['div_years']:.0f}",
@@ -687,14 +703,15 @@ def render_dashboard_view(stock_name, filtered_df, fin, cp_df, price_df, sdf, n_
     # Row 2
     r2c1, r2c2, r2c3 = st.columns(3)
     
-    with r2c1.container(key='score-card-sector', height=card_height, border=False):
+    with r2c1.container(key='score-card-sector', height=card_height, border=False, gap='xsmall'):
         color = get_rating_color(ratings['sector'])
         sector_df = filtered_df[
             (filtered_df['sector'] == metrics['sector'])
             & (filtered_df['peRatio'] > 0)
         ]
         if len(sector_df) >= MIN_SECTOR_PEERS:
-            dist_chart = hp.plot_card_distribution(sector_df, 'peRatio', metrics['pe'], color=color)
+            dist_chart = hp.plot_card_distribution(sector_df, 'peRatio', metrics['pe'], color=color,
+                                                   height=single_chart_height)
         else:
             dist_chart = None
 
@@ -709,19 +726,22 @@ def render_dashboard_view(stock_name, filtered_df, fin, cp_df, price_df, sdf, n_
             'In-sector rank': sector_assessment,
         }, chart=dist_chart, color=color, key=f"chart_sect_{stock_name}")
         
-    with r2c2.container(key='score-card-growth', height=card_height, border=False):
+    with r2c2.container(key='score-card-growth', height=card_height, border=False, gap='xsmall'):
         color = get_rating_color(ratings['growth'])
-        rev_chart = hp.plot_card_distribution(filtered_df, 'revenueGrowth', metrics['rev_growth'], color=color, height=80)
-        inc_chart = hp.plot_card_distribution(filtered_df, 'netIncomeGrowth', metrics['net_growth'], color=color, height=80)
-        dist_chart = (rev_chart & inc_chart)
+        rev_chart = hp.plot_card_distribution(filtered_df, 'revenueGrowth', metrics['rev_growth'], color=color,
+                                              height=stacked_chart_height)
+        inc_chart = hp.plot_card_distribution(filtered_df, 'netIncomeGrowth', metrics['net_growth'], color=color,
+                                              height=stacked_chart_height)
+        dist_chart = alt.vconcat(rev_chart, inc_chart, spacing=8)
         render_rating_card('Growth', ratings['growth'], {
             'Revenue growth': f"{metrics['rev_growth']:.2f}%",
             'Net income growth': f"{metrics['net_growth']:.2f}%"
         }, chart=dist_chart, color=color, key=f"chart_growth_{stock_name}")
         
-    with r2c3.container(key='score-card-profitability', height=card_height, border=False):
+    with r2c3.container(key='score-card-profitability', height=card_height, border=False, gap='xsmall'):
         color = get_rating_color(ratings['profitability'])
-        dist_chart = hp.plot_card_distribution(filtered_df, 'medianProfitMargin', metrics['margin'], color=color)
+        dist_chart = hp.plot_card_distribution(filtered_df, 'medianProfitMargin', metrics['margin'], color=color,
+                                               height=single_chart_height)
         render_rating_card('Profitability', ratings['profitability'], {
             'Net margin': f"{metrics['margin']:.2f}%",
             'Assessment': 'Better than {:.0f}% of stocks'.format(ratings['profitability'])
@@ -809,6 +829,22 @@ def _stock_identity_html(stock_name, sl, profile, stock_data, company_name, has_
         '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:4px;'
         f'font-size:13.5px;color:#5c6d66">{sep.join(parts)}</div>'
         '</div></div>'
+    )
+
+
+def _view_identity_html(stock_name, cp_df):
+    """Company name in bold with its ticker in grey, on one line, for beside the view switch."""
+    esc = html.escape
+    profile = cp_df.loc[stock_name] if cp_df is not None and stock_name in cp_df.index else pd.Series(dtype=object)
+    company_name = _profile_text(profile, 'companyName')
+    ticker = (f'<span style="font-size:13.5px;font-weight:700;color:#5c6d66;flex:none">{esc(stock_name)}</span>'
+              if company_name else '')
+    return (
+        '<div style="display:flex;align-items:baseline;gap:8px;min-width:0;padding-bottom:8px;'
+        'font-family:Manrope,sans-serif">'
+        '<span style="font-size:18px;font-weight:800;letter-spacing:-.01em;color:#10251d;white-space:nowrap;'
+        f'overflow:hidden;text-overflow:ellipsis;min-width:0">{esc(company_name or stock_name)}</span>'
+        f'{ticker}</div>'
     )
 
 
@@ -2591,13 +2627,17 @@ if 'overview' in st.query_params and st.query_params['overview'].lower() == 'tru
     default_dashboard = True
 
 default_view = 'Score overview' if default_dashboard else 'Research'
-mode = st.segmented_control(
+view_row = st.container(horizontal=True, vertical_alignment='bottom', gap='medium')
+mode = view_row.segmented_control(
     'Analysis view',
     required=True,
     options=['Research', 'Score overview'],
     default=default_view,
     help='Research shows one detailed analysis at a time. Score overview summarizes relative rankings.',
 )
+if mode == 'Score overview':
+    # Names the stock beside the switch, so a screenshot of the overview says which stock it is.
+    view_row.html(_view_identity_html(stock_name, cp_df))
 
 if mode == 'Research':
     render_classic_view(stock_name, filtered_df, fin, cp_df, price_df, sdf, n_share, sl,

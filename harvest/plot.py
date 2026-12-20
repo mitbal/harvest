@@ -1419,7 +1419,7 @@ def plot_treemap(tree_data, size_var='Market Cap', color_var='Dividend Yield', s
     return style_echarts(option)
 
 
-def plot_radar_chart(categories, data, title='Rating', color=CHART_POSITIVE):
+def plot_radar_chart(categories, data, title='Rating', color=CHART_POSITIVE, max_width=340):
     """Build a radar chart of 0-100 scores as inline SVG for ``st.html()``.
 
     Drawn as SVG rather than ECharts: the ECharts component runs in an iframe whose body takes
@@ -1486,7 +1486,7 @@ def plot_radar_chart(categories, data, title='Rating', color=CHART_POSITIVE):
     )
     return _svg_img(
         svg,
-        'width:100%;max-width:340px;height:auto;display:block;margin:0 auto',
+        f'width:100%;max-width:{max_width}px;height:auto;display:block;margin:0 auto',
         f'{title}: {label}',
     )
 
