@@ -2227,6 +2227,18 @@ _CHIP_STYLES = f"""
 .st-key-screen-filters [class*="st-key-chip-"] [data-testid="stPopoverButton"]:hover {{
   border-color: {_T['forest']};
 }}
+/* The "+ Filter" box is 120px and Streamlit sizes its list to the box, cutting names such as
+   "Classification · No BUMN (+Anak)". The list is attached to the page body, so it is picked out by
+   the listbox's name (the selectbox label "Add filter"). Its virtual list also pins every row to
+   the box's width, so the rows are stretched too. Other dropdowns keep their own width.
+   No angle brackets in here: st.html drops a style block whose text looks like a tag. */
+[data-testid="stSelectboxVirtualDropdown"]:has([role="listbox"][aria-label="Add filter"]) {{
+  min-width: min(300px, calc(100vw - 16px));
+}}
+[data-testid="stSelectboxVirtualDropdown"]:has([role="listbox"][aria-label="Add filter"]) [role="listbox"] > div,
+[data-testid="stSelectboxVirtualDropdown"]:has([role="listbox"][aria-label="Add filter"]) [role="listbox"] > div > div {{
+  width: 100% !important;
+}}
 </style>
 """
 
