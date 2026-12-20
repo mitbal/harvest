@@ -1,5 +1,7 @@
+import base64
 import calendar
 import copy
+import html
 from datetime import datetime
 
 import lesley
@@ -498,6 +500,19 @@ def _compute_rsi(close: pd.Series, window: int = 14) -> pd.Series:
     return 100 - 100 / (1 + rs)
 
 
+# Streamlit stretches each panel of a stacked chart to the container's width and Vega then adds the
+# y-axis to the left of it, so the chart overflows its card by the axis's width. Every y-axis of the
+# candlestick chart gets this fixed label extent (which also lines the panels up), and the page
+# narrows the chart's box by CANDLESTICK_AXIS_GUTTER: the extent plus the 12px title padding and
+# the rotated 12px title.
+CANDLESTICK_AXIS_EXTENT = 52
+CANDLESTICK_AXIS_GUTTER = CANDLESTICK_AXIS_EXTENT + 28
+
+
+def _candlestick_y_axis(**kwargs) -> alt.Axis:
+    return alt.Axis(minExtent=CANDLESTICK_AXIS_EXTENT, maxExtent=CANDLESTICK_AXIS_EXTENT, **kwargs)
+
+
 def plot_candlestick(
     price_df,
     width: int = 1000,
@@ -556,7 +571,7 @@ def plot_candlestick(
     )
 
     rule = base.mark_rule().encode(
-        alt.Y('low:Q',  title='Price', scale=alt.Scale(zero=False)),
+        alt.Y('low:Q',  title='Price', scale=alt.Scale(zero=False), axis=_candlestick_y_axis()),
         alt.Y2('high:Q'),
         tooltip=[
             alt.Tooltip('date:T',  title='Date'),
@@ -601,7 +616,7 @@ def plot_candlestick(
         .mark_bar()
         .encode(
             x=alt.X('date:T'),
-            y=alt.Y('volume:Q', title='Volume', axis=alt.Axis(labelFontSize=9, format='~s')),
+            y=alt.Y('volume:Q', title='Volume', axis=_candlestick_y_axis(labelFontSize=9, format='~s')),
             color=alt.condition(interval, alt.value(CHART_BLUE), alt.value(CHART_GRID)),
             tooltip=[
                 alt.Tooltip('date:T',   title='Date'),
@@ -638,7 +653,7 @@ def plot_candlestick(
             .mark_line(color=CHART_PURPLE, strokeWidth=2)
             .encode(
                 x=alt.X('date:T', scale=alt.Scale(domain=interval)),
-                y=alt.Y('rsi:Q', title='RSI(14)', scale=alt.Scale(domain=[0, 100])),
+                y=alt.Y('rsi:Q', title='RSI(14)', scale=alt.Scale(domain=[0, 100]), axis=_candlestick_y_axis()),
                 tooltip=[
                     alt.Tooltip('date:T', title='Date'),
                     alt.Tooltip('rsi:Q',  title='RSI',  format='.1f'),
@@ -1404,56 +1419,76 @@ def plot_treemap(tree_data, size_var='Market Cap', color_var='Dividend Yield', s
     return style_echarts(option)
 
 
-def plot_radar_chart(categories, data, title='Rating', color='rgba(0, 150, 0, 1)'):
-    
-    # if color is hex, convert to rgba
-    if color.startswith('#'):
-        r = int(color[1:3], 16)
-        g = int(color[3:5], 16)
-        b = int(color[5:7], 16)
-        line_color = f'rgba({r}, {g}, {b}, 1)'
-        area_color = f'rgba({r}, {g}, {b}, 0.3)'
-    else:
-        line_color = color
-        area_color = color.replace('1)', '0.3)').replace('1.0)', '0.3)')
+def plot_radar_chart(categories, data, title='Rating', color=CHART_POSITIVE):
+    """Build a radar chart of 0-100 scores as inline SVG for ``st.html()``.
 
-    option = {
-        'title': {
-            'text': ''
-        },
-        'radar': {
-            'indicator': [{'name': c, 'max': 100} for c in categories],
-            'radius': '70%',
-            'center': ['50%', '55%'],
-            'axisName': {
-                'color': CHART_TEXT,
-                'fontSize': 14,
-                'fontWeight': 600,
-            }
-        },
-        'series': [
-            {
-                'name': title,
-                'type': 'radar',
-                'data': [
-                    {
-                        'value': data,
-                        'name': title,
-                        'areaStyle': {
-                            'color': area_color
-                        },
-                         'lineStyle': {
-                            'color': line_color
-                        },
-                        'itemStyle': {
-                            'color': line_color
-                        }
-                    }
-                ]
-            }
-        ]
-    }
-    return style_echarts(option)
+    Drawn as SVG rather than ECharts: the ECharts component runs in an iframe whose body takes
+    the page colour, which shows as a grey box on the white cards. A missing score (None) sits at
+    the centre and is labelled n/a. The SVG scales to the width of its container.
+    """
+    n = len(categories)
+    cx, cy, radius = 170.0, 132.0, 84.0
+
+    def _point(i: int, value: float) -> tuple[float, float]:
+        angle = np.radians(90 - i * 360 / n)  # first axis at the top, then clockwise
+        return cx + radius * value / 100 * np.cos(angle), cy - radius * value / 100 * np.sin(angle)
+
+    def _polygon(points) -> str:
+        return ' '.join(f'{x:.2f},{y:.2f}' for x, y in points)
+
+    parts = []
+    for level in (25, 50, 75, 100):
+        parts.append(
+            f'<polygon points="{_polygon(_point(i, level) for i in range(n))}" '
+            f'fill="none" stroke="{CHART_GRID}" stroke-width="1"/>'
+        )
+    for i in range(n):
+        x, y = _point(i, 100)
+        parts.append(f'<line x1="{cx}" y1="{cy}" x2="{x:.2f}" y2="{y:.2f}" stroke="{CHART_GRID}" stroke-width="1"/>')
+
+    values = [
+        float(np.clip(v, 0, 100)) if v is not None and np.isfinite(v) else None
+        for v in data
+    ]
+    shape = [_point(i, v or 0) for i, v in enumerate(values)]
+    parts.append(
+        f'<polygon points="{_polygon(shape)}" fill="{color}" fill-opacity="0.25" '
+        f'stroke="{color}" stroke-width="2" stroke-linejoin="round"/>'
+    )
+    for (x, y), v in zip(shape, values):
+        if v is not None:
+            parts.append(f'<circle cx="{x:.2f}" cy="{y:.2f}" r="3.5" fill="{color}"/>')
+
+    for i, (name, v) in enumerate(zip(categories, values)):
+        angle = np.radians(90 - i * 360 / n)
+        lx = cx + (radius + 14) * np.cos(angle)
+        ly = cy - (radius + 14) * np.sin(angle)
+        cos_a, sin_a = np.cos(angle), np.sin(angle)
+        anchor = 'start' if cos_a > 0.3 else 'end' if cos_a < -0.3 else 'middle'
+        # Labels above the centre grow upward, those below grow downward.
+        name_y = ly - 18 if sin_a > 0.3 else ly + 12 if sin_a < -0.3 else ly - 3
+        score = 'n/a' if v is None else f'{v:.0f}'
+        parts.append(
+            f'<text x="{lx:.2f}" y="{name_y:.2f}" text-anchor="{anchor}" font-size="13" '
+            f'font-weight="600" fill="{CHART_TEXT}">{html.escape(name)}</text>'
+            f'<text x="{lx:.2f}" y="{name_y + 15:.2f}" text-anchor="{anchor}" font-size="12" '
+            f'fill="{CHART_MUTED_TEXT}">{score}</text>'
+        )
+
+    label = ', '.join(
+        f"{name} {'n/a' if v is None else f'{v:.0f}'}" for name, v in zip(categories, values)
+    )
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 256" '
+        'font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif">'
+        + ''.join(parts)
+        + '</svg>'
+    )
+    return _svg_img(
+        svg,
+        'width:100%;max-width:340px;height:auto;display:block;margin:0 auto',
+        f'{title}: {label}',
+    )
 
 
 def plot_card_distribution(
@@ -1785,8 +1820,22 @@ def plot_scatter(
     return alt.layer(*layers).properties(height=height).interactive()
 
 
-def plot_ddm_gauge(diff: float) -> dict:
-    """Build an ECharts semi-circle gauge option dict for DDM valuation zones.
+def _svg_img(svg: str, style: str, alt: str) -> str:
+    """Wrap an SVG document in an <img> data URI for ``st.html()``.
+
+    st.html sanitizes with DOMPurify's HTML-only profile, which strips <svg> elements;
+    an <img> with a data: URI passes through.
+    """
+    encoded = base64.b64encode(svg.encode('utf-8')).decode('ascii')
+    return f'<img src="data:image/svg+xml;base64,{encoded}" alt="{html.escape(alt)}" style="{style}">'
+
+
+def plot_ddm_gauge(diff: float) -> str:
+    """Build a semi-circle SVG gauge for DDM valuation zones.
+
+    Drawn as SVG rather than ECharts: the ECharts component runs in an iframe whose body
+    takes the page colour, which shows as a grey box on the white cards, and its fixed height
+    clipped the arc.
 
     Parameters
     ----------
@@ -1796,8 +1845,8 @@ def plot_ddm_gauge(diff: float) -> dict:
 
     Returns
     -------
-    dict
-        ECharts option dict ready to be passed to ``st_echarts()``.
+    str
+        HTML for ``st.html()``; the SVG scales to the width of its container.
 
     Valuation zones
     ---------------
@@ -1839,49 +1888,42 @@ def plot_ddm_gauge(diff: float) -> dict:
 
     gauge_val = _ratio_to_gauge(diff)
 
-    return style_echarts({
-        "backgroundColor": "transparent",
-        "series": [
-            {
-                "type": "gauge",
-                "startAngle": 180,
-                "endAngle": 0,
-                "min": 0,
-                "max": 100,
-                "splitNumber": 5,
-                "radius": "140%",
-                "center": ["50%", "100%"],
-                "axisLine": {
-                    "lineStyle": {
-                        "width": 22,
-                        "color": [
-                            [0.20, '#991B1B'],
-                            [0.40, CHART_NEGATIVE],
-                            [0.60, CHART_AMBER],
-                            [0.80, '#16A34A'],
-                            [1.00, CHART_POSITIVE],
-                        ],
-                    }
-                },
-                "axisTick":  {"show": False},
-                "splitLine": {"show": False},
-                "axisLabel": {"show": False},
-                "pointer": {
-                    "length": "50%",
-                    "width": 4,
-                    "itemStyle": {"color": "auto"},
-                },
-                "detail": {
-                    "show": True,
-                    "offsetCenter": [0, "-45%"],
-                    "formatter": f"{zone_label}\n(IV/Price = {diff:.2f}x)",
-                    "fontSize": 12,
-                    "fontWeight": "bold",
-                    "color": zone_color,
-                    "lineHeight": 16,
-                },
-                "title": {"show": False},
-                "data": [{"value": gauge_val, "name": zone_label}],
-            }
-        ],
-    })
+    cx, cy, r, band = 120.0, 112.0, 96.0, 20.0
+    track_r = r - band / 2
+
+    def _point(value: float, radius: float) -> tuple[float, float]:
+        angle = np.radians(180 - value * 1.8)
+        return cx + radius * np.cos(angle), cy - radius * np.sin(angle)
+
+    zones = ['#991B1B', CHART_NEGATIVE, CHART_AMBER, '#16A34A', CHART_POSITIVE]
+    gap = 0.6  # gauge points left blank between bands
+    arcs = []
+    for i, color in enumerate(zones):
+        v0 = i * 20 + (gap if i else 0)
+        v1 = (i + 1) * 20 - (gap if i < len(zones) - 1 else 0)
+        x0, y0 = _point(v0, track_r)
+        x1, y1 = _point(v1, track_r)
+        arcs.append(
+            f'<path d="M {x0:.2f} {y0:.2f} A {track_r} {track_r} 0 0 1 {x1:.2f} {y1:.2f}" '
+            f'stroke="{color}" stroke-width="{band}" fill="none"/>'
+        )
+
+    nx, ny = _point(gauge_val, r - band - 10)
+    return (
+        '<div style="display:flex;flex-direction:column;align-items:center;'
+        'font-family:Inter, ui-sans-serif, system-ui, sans-serif;padding:4px 0 2px">'
+        + _svg_img(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 122">'
+            + ''.join(arcs)
+            + f'<line x1="{cx}" y1="{cy}" x2="{nx:.2f}" y2="{ny:.2f}" stroke="{zone_color}" '
+            'stroke-width="4" stroke-linecap="round"/>'
+            f'<circle cx="{cx}" cy="{cy}" r="7" fill="{zone_color}"/>'
+            '</svg>',
+            'width:100%;max-width:280px;height:auto;display:block',
+            f'{zone_label}, IV/Price {diff:.2f}x',
+        )
+        +
+        f'<div style="font-weight:700;font-size:15px;color:{zone_color};margin-top:6px">{zone_label}</div>'
+        f'<div style="font-size:12px;color:{CHART_MUTED_TEXT}">IV/Price = {diff:.2f}x</div>'
+        '</div>'
+    )

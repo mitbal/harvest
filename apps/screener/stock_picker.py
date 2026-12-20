@@ -16,7 +16,6 @@ import numpy as np
 import pandas as pd
 import altair as alt
 import streamlit as st
-from streamlit_echarts5 import st_echarts
 from datetime import date, datetime, timedelta
 
 import harvest.plot as hp
@@ -499,6 +498,10 @@ _RESEARCH_STYLES = f"""
 .st-key-research-body [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [class*="st-key-research-card-"]:only-child {{
   flex: 1 1 auto;
 }}
+/* Vega draws the price chart's y-axes outside the width Streamlit measures here; see plot.py. */
+.st-key-research-card-daily-price .stVegaLiteChart {{
+  width: calc(100% - {hp.CANDLESTICK_AXIS_GUTTER}px) !important;
+}}
 @media (max-width: 640px) {{
   .st-key-research-body [class*="st-key-research-card-"] {{ padding: 12px 14px; }}
   .st-key-research-body [data-testid="stMetric"] {{ min-height: 0; }}
@@ -656,8 +659,7 @@ def render_dashboard_view(stock_name, filtered_df, fin, cp_df, price_df, sdf, n_
             value if np.isfinite(value) else None
             for value in [ratings['valuation'], ratings['dividend'], ratings['growth'], ratings['profitability'], ratings['sector']]
         ]
-        radar_option = hp.plot_radar_chart(categories, data, color=color)
-        st_echarts(radar_option, height='250px')
+        st.html(hp.plot_radar_chart(categories, data, color=color))
         
     with r1c2.container(key='score-card-valuation', height=card_height, border=False):
         color = get_rating_color(ratings['valuation'])
@@ -1494,7 +1496,7 @@ def render_ddm_valuation(sdf, stock_name, filtered_df, fin=None, cp_df=None, pri
 
     res_cols = st.columns([2, 3])
     with res_cols[0], _card(':material/speed:', 'Value against price'):
-        st_echarts(hp.plot_ddm_gauge(diff), height="190px", key=f"ddm_gauge_{stock_name}")
+        st.html(hp.plot_ddm_gauge(diff))
 
     # Sensitivity heatmap generation
     data = []
@@ -1524,9 +1526,12 @@ def render_ddm_valuation(sdf, stock_name, filtered_df, fin=None, cp_df=None, pri
         )
         heatmap_df['label_color'] = heatmap_df['fill'].apply(cs.readable_text_color)
 
+        # The theme's y-axis grid would run through the middle of each row of cells and their labels.
         base = alt.Chart(heatmap_df).encode(
-            x=alt.X('Growth Rate (g):O', sort=alt.EncodingSortField(field='g_val', order='ascending')),
-            y=alt.Y('Cost of Equity (r):O', sort=alt.EncodingSortField(field='r_val', order='descending')),
+            x=alt.X('Growth Rate (g):O', sort=alt.EncodingSortField(field='g_val', order='ascending'),
+                    axis=alt.Axis(grid=False)),
+            y=alt.Y('Cost of Equity (r):O', sort=alt.EncodingSortField(field='r_val', order='descending'),
+                    axis=alt.Axis(grid=False)),
         )
 
         heatmap = base.mark_rect().encode(
