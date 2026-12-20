@@ -131,7 +131,7 @@ _CSS = """
 .score { display: inline-flex; align-items: center; justify-content: flex-end; gap: 10px; }
 .track { width: 64px; height: 6px; border-radius: 3px; background: #e2e9e5; }
 .fill { height: 6px; border-radius: 3px; background: #073f2e; }
-.score span { min-width: 40px; color: #10251d; font-weight: 600; }
+.score .num { min-width: 40px; text-align: right; color: #10251d; font-weight: 600; }
 
 /* The screener's rows are roomier, so its ten rows fill the screen: a bigger logo, and the
    company name under the ticker. data_table and table keep the compact rows. */
@@ -190,7 +190,7 @@ function initials(ticker) {
   return `<span class="ini" style="background:${bg};color:${fg}" aria-hidden="true">${esc(ticker.slice(0, 2))}</span>`
 }
 
-function cell(col, value, scoreMax, style, href) {
+function cell(col, value, scoreMax, style, href, scoreChars) {
   const left = LEFT_KINDS.includes(col.kind)
   const cls = [left ? 'l' : '', col.wrap ? 'wrap' : ''].filter(Boolean).join(' ')
   const align = cls ? ` class="${cls}"` : ''
@@ -237,7 +237,9 @@ function cell(col, value, scoreMax, style, href) {
       const hi = col.max ?? scoreMax
       const share = hi > lo ? Math.min(1, Math.max(0, (value - lo) / (hi - lo))) : 0
       const width = hi > lo ? Math.max(3, Math.round(share * 100)) : 0
-      return `<td><span class="score"><span class="track"><span class="fill" style="display:block;width:${width}%"></span></span><span>${pre}${fmt(value, d, g)}${suffix}</span></span></td>`
+      // Every number in the column gets the widest one's width, so the bars line up
+      const num = scoreChars ? ` style="min-width:${scoreChars}ch"` : ''
+      return `<td><span class="score"><span class="track"><span class="fill" style="display:block;width:${width}%"></span></span><span class="num"${num}>${pre}${fmt(value, d, g)}${suffix}</span></span></td>`
     }
     default: {
       const strong = col.strong ? ' class="strong"' : ''
@@ -296,8 +298,13 @@ function render(state) {
     : sortedRows(rows, columns, sort)
 
   const scoreMax = {}
+  const scoreChars = {}
   columns.forEach((col, i) => {
-    if (col.kind === 'score') scoreMax[i] = Math.max(0, ...rows.map(r => r.v[i] ?? 0))
+    if (col.kind !== 'score') return
+    scoreMax[i] = Math.max(0, ...rows.map(r => r.v[i] ?? 0))
+    const shown = rows.filter(r => r.v[i] !== null && r.v[i] !== undefined && r.v[i] !== '')
+      .map(r => `${col.prefix ?? ''}${fmt(r.v[i], col.decimals ?? 2, col.group)}${col.suffix ?? ''}`.length)
+    scoreChars[i] = shown.length ? Math.max(...shown) : 0
   })
 
   const body = ordered.map(row => {
@@ -312,7 +319,7 @@ function render(state) {
       + `<button type="button" class="sym-btn">${esc(row.t)}</button>${tags}</div>${name}</div></div></td>`
     const cells = columns.map((col, i) => {
       if (col === rankCol) return ''
-      return cell(col, row.v[i], scoreMax[i], row.c ? row.c[i] : null, row.h ? row.h[i] : null)
+      return cell(col, row.v[i], scoreMax[i], row.c ? row.c[i] : null, row.h ? row.h[i] : null, scoreChars[i])
     }).join('')
     const rank = rankCol ? cell(rankCol, row.v[0]) : ''
     return `<tr data-id="${esc(row.id)}"${sel}>${rank}${symbol}${cells}</tr>`
