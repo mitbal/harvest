@@ -112,8 +112,4 @@
     <p style="margin-bottom: 14px">Grafik harga dan dividen, laporan keuangan, valuasi, dan waktu beli terbaik sebelum ex-date.</p>
     <a class="btn lime" href="{{ app_url }}">Analisis lengkap {{ ticker }} →</a>
   </section>
-  <script>
-    // Visits are logged from here, not when the HTML is served, so scrapers that never run scripts stay out of the log.
-    navigator.sendBeacon && navigator.sendBeacon('/visit/stock_page', location.pathname + location.search);
-  </script>
 {% endblock %}

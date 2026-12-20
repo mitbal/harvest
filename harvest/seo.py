@@ -34,6 +34,77 @@ _env = Environment(
 )
 
 
+# ---------------------------------------------------------------------------
+# Site structure (docs/seo-static-pages-plan.md)
+# ---------------------------------------------------------------------------
+
+# Every Streamlit tool, with the crawlable page that stands in for it once that page is built (None until
+# then). Building one means setting ``static`` here and adding its rule to server.CANONICAL_RULES.
+# - nav: shown in the static pages' header (the footer lists every tool)
+# - section: the ``section`` a template sets to mark its header link as the current page
+# - sitemap: list the page in sitemap_pages.xml; False when another sitemap already covers it
+APP_PAGES = [
+    {'app': '/stock_picker', 'static': None, 'label': 'Screener Saham Dividen', 'nav': True, 'section': 'stocks'},
+    {'app': '/calendar', 'static': '/kalender-dividen', 'label': 'Kalender Dividen', 'nav': True,
+     'section': 'calendar', 'sitemap': False},  # in sitemap_calendar.xml
+    {'app': '/best_timing', 'static': None, 'label': 'Waktu Beli Saham Dividen'},
+    {'app': '/simulator', 'static': None, 'label': 'Simulasi Dividen'},
+    {'app': '/porto_overview', 'static': None, 'label': 'Portofolio Saham'},
+    {'app': '/market_watch', 'static': None, 'label': 'Heatmap Saham'},
+    {'app': '/stock_comparison', 'static': None, 'label': 'Bandingkan Saham'},
+    {'app': '/my_trades', 'static': None, 'label': 'My Trades'},
+    {'app': '/dividend_play', 'static': None, 'label': 'Dividend Play'},
+    {'app': '/backtester', 'static': None, 'label': 'Value Play'},
+    {'app': '/day_trading', 'static': None, 'label': 'Swing Play'},
+]
+
+# Child sitemaps in the /sitemap.xml index, each served by its own route in server.py.
+SITEMAPS = ['sitemap_pages.xml', 'sitemap_stocks.xml', 'sitemap_calendar.xml']
+
+
+def page_url(page):
+    """Where links to a tool go: its crawlable page once there is one, else the app."""
+    return page['static'] or page['app']
+
+
+def site_links():
+    """Header and footer links for the static pages' base template."""
+    links = [{'label': p['label'], 'url': page_url(p), 'section': p.get('section')} for p in APP_PAGES]
+    return {'nav': [link for link, p in zip(links, APP_PAGES) if p.get('nav')], 'tools': links}
+
+
+_env.globals['site'] = site_links()
+
+
+def _urlset(locs):
+    urls = '\n'.join(f'<url><loc>{escape(loc)}</loc></url>' for loc in locs)
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        f'{urls}\n'
+        '</urlset>\n'
+    )
+
+
+def render_sitemap_index():
+    sitemaps = '\n'.join(f'<sitemap><loc>{SITE_URL}/{name}</loc></sitemap>' for name in SITEMAPS)
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        f'{sitemaps}\n'
+        '</sitemapindex>\n'
+    )
+
+
+def render_pages_sitemap():
+    """The home page and one URL per tool: its crawlable page, or the app until that page exists.
+
+    An app URL with a static page declares that page canonical, so listing it as well would only send
+    crawlers to a page that points elsewhere.
+    """
+    return _urlset([SITE_URL] + [SITE_URL + page_url(p) for p in APP_PAGES if p.get('sitemap', True)])
+
+
 # Upstream failures (FMP 429s, CDN blips) are retried after this long, not after the full TTL.
 _FAILURE_TTL_SECONDS = 5 * 60
 

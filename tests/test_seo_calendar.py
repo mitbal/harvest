@@ -67,7 +67,7 @@ def client():
             Route('/kalender-dividen/{year}/{month}', server.calendar_page),
             Route('/calendar', streamlit_stub),
         ],
-        middleware=[Middleware(server.CalendarCanonicalMiddleware)],
+        middleware=[Middleware(server.AppCanonicalMiddleware)],
     )
     return TestClient(app)
 

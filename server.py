@@ -73,7 +73,12 @@ async def site_icon(request):
 
 
 async def sitemap_xml(request):
-    return FileResponse(STATIC_DIR / 'sitemap.xml', media_type='application/xml', headers=_CACHE_HEADERS)
+    """The sitemap index: one child sitemap per kind of page (seo.SITEMAPS)."""
+    return Response(seo.render_sitemap_index(), media_type='application/xml', headers=_CACHE_HEADERS)
+
+
+async def sitemap_pages_xml(request):
+    return Response(seo.render_pages_sitemap(), media_type='application/xml', headers=_CACHE_HEADERS)
 
 
 async def sitemap_stocks_xml(request):
@@ -133,22 +138,40 @@ async def calendar_page(request):
     return HTMLResponse(body, status_code=status, headers=_CACHE_HEADERS if status == 200 else None)
 
 
+# Static pages whose views the beacon logs: path pattern -> the ``page=`` value of the VISIT log line.
+# Stock pages keep the ``stock_page/BBCA.JK`` shape that older logs use; other pages log their own path.
+# Each new static page adds its pattern here.
+_BEACON_PAGES = [
+    (re.compile(r'/stock_picker/([A-Za-z0-9]{1,12})'), lambda m: f'stock_page/{seo.slug_to_symbol(m.group(1))}'),
+    (re.compile(r'/kalender-dividen(?:/\d{4}(?:/[a-z]{3,9})?)?'), lambda m: f'static{m.group(0)}'),
+]
+
+
+def beacon_page(path):
+    """The ``page=`` value for a static page path, or None when the path isn't a page we log."""
+    for pattern, page in _BEACON_PAGES:
+        match = pattern.fullmatch(path)
+        if match:
+            return page(match)
+    return None
+
+
 async def visit_beacon(request):
-    """Log a stock page view, posted by the page's script once it runs in a browser.
+    """Log a static page view, posted by the page's script once it runs in a browser.
 
     The body is the page's own path and query, e.g. ``/stock_picker/bbca?utm_source=ig``.
-    Anyone can post here, so the input is checked and re-encoded before it reaches the log.
+    Anyone can post here, so the input is checked against ``_BEACON_PAGES`` and re-encoded before it
+    reaches the log.
     """
     user_agent = request.headers.get('user-agent', '')
     body = (await request.body())[:1024].decode('utf-8', 'replace')
     url = urlsplit(body)
-    prefix = '/stock_picker/'
-    slug = url.path[len(prefix):] if url.path.startswith(prefix) else ''
-    if is_probable_bot(user_agent) or not (0 < len(slug) <= 12 and slug.isascii() and slug.isalnum()):
+    page = beacon_page(url.path)
+    if page is None or is_probable_bot(user_agent):
         return Response(status_code=204)
 
     # Same shape as main.py's VISIT log; no session here, so log the user agent to tell crawlers apart.
-    log_msg = f'VISIT | page=stock_page/{seo.slug_to_symbol(slug)}'
+    log_msg = f'VISIT | page={page}'
     query = urlencode(parse_qsl(url.query))
     if query:
         log_msg += f' | {query.replace("&", " | ")}'
@@ -200,53 +223,47 @@ SHARE_ROUTES = [
 ]
 
 
-class StockCanonicalMiddleware:
-    """Point ``/stock_picker?stock=BBCA.JK`` at ``/stock_picker/bbca`` via a Link header.
+def _stock_canonical(params):
+    """``/stock_picker?stock=BBCA.JK`` -> ``/stock_picker/bbca``; None for the bare screener and non-IDX stocks.
 
-    The interactive Streamlit URL serves the same generic HTML shell for every
-    stock, so without this Google may index it as a thin duplicate.
+    The interactive URL serves the same generic HTML shell for every stock, so without this Google may
+    index it as a thin duplicate.
+    """
+    stock = params.get('stock', '').strip()
+    market = params.get('market', 'JKSE').upper()
+    if stock and market in ('JKSE', 'IDX') and ('.' not in stock or stock.upper().endswith('.JK')):
+        return seo.stock_page_url(seo.slug_to_symbol(stock))
+    return None
+
+
+# App path -> function of its query params (first value of each) returning the crawlable page that stands in
+# for it, or None to send no header. Each static page in docs/seo-static-pages-plan.md adds a rule here and
+# sets ``static`` on its row of seo.APP_PAGES.
+CANONICAL_RULES = {
+    '/stock_picker': _stock_canonical,
+    # The interactive JKSE calendar (``/calendar?view=monthly&year=2025&month=6``) -> ``/kalender-dividen/...``
+    seo_calendar.APP_PATH: seo_calendar.app_canonical,
+}
+
+
+class AppCanonicalMiddleware:
+    """Add a ``Link: rel="canonical"`` header to Streamlit pages that have a crawlable stand-in.
+
+    The Streamlit shell has no content for crawlers, so its search signals go to the static page instead.
+    Rules come from ``CANONICAL_RULES``.
     """
 
-    def __init__(self, app):
+    def __init__(self, app, rules=None):
         self.app = app
+        self.rules = CANONICAL_RULES if rules is None else rules
 
     async def __call__(self, scope, receive, send):
-        if scope['type'] != 'http' or scope['path'].rstrip('/') != '/stock_picker':
-            return await self.app(scope, receive, send)
-
-        params = parse_qs(scope.get('query_string', b'').decode('latin-1'))
-        stock = (params.get('stock') or [''])[0].strip()
-        market = (params.get('market') or ['JKSE'])[0].upper()
-        is_idx = stock and market in ('JKSE', 'IDX') and ('.' not in stock or stock.upper().endswith('.JK'))
-        if not is_idx:
-            return await self.app(scope, receive, send)
-
-        link = f'<{seo.stock_page_url(seo.slug_to_symbol(stock))}>; rel="canonical"'.encode()
-
-        async def send_with_link(message):
-            if message['type'] == 'http.response.start':
-                message['headers'] = [*message.get('headers', []), (b'link', link)]
-            await send(message)
-
-        return await self.app(scope, receive, send_with_link)
-
-
-class CalendarCanonicalMiddleware:
-    """Point the interactive JKSE calendar (``/calendar?view=monthly&year=2025&month=6``) at its crawlable page.
-
-    The Streamlit shell has no content for crawlers, so the "kalender dividen" signals go to
-    ``/kalender-dividen`` instead, the same way StockCanonicalMiddleware does for stocks.
-    """
-
-    def __init__(self, app):
-        self.app = app
-
-    async def __call__(self, scope, receive, send):
-        if scope['type'] != 'http' or scope['path'].rstrip('/') != seo_calendar.APP_PATH:
+        rule = self.rules.get(scope['path'].rstrip('/')) if scope['type'] == 'http' else None
+        if rule is None:
             return await self.app(scope, receive, send)
 
         params = {k: v[0] for k, v in parse_qs(scope.get('query_string', b'').decode('latin-1')).items()}
-        canonical = seo_calendar.app_canonical(params)
+        canonical = rule(params)
         if canonical is None:
             return await self.app(scope, receive, send)
         link = f'<{canonical}>; rel="canonical"'.encode()
@@ -265,6 +282,7 @@ app = st.App(
         Route('/robots.txt', robots_txt),
         *(Route(path, site_icon) for path in _ICON_FILES),
         Route('/sitemap.xml', sitemap_xml),
+        Route('/sitemap_pages.xml', sitemap_pages_xml),
         Route('/sitemap_stocks.xml', sitemap_stocks_xml),
         # Old static sitemap URL, possibly already submitted to Search Console.
         Route('/sitemap_full.xml', sitemap_stocks_xml),
@@ -273,11 +291,13 @@ app = st.App(
         Route('/kalender-dividen', calendar_page),
         Route('/kalender-dividen/{year}', calendar_page),
         Route('/kalender-dividen/{year}/{month}', calendar_page),
+        Route('/visit/page', visit_beacon, methods=['POST']),
+        # Stock pages cached before the beacon moved to /visit/page still post here.
         Route('/visit/stock_page', visit_beacon, methods=['POST']),
         *SHARE_ROUTES,
         Route('/webhooks/bmc', webhooks.bmc_webhook, methods=['POST']),
         Route('/webhooks/trakteer', webhooks.trakteer_webhook, methods=['POST']),
         Route('/webhooks/telegram', webhooks.telegram_webhook, methods=['POST']),
     ],
-    middleware=[Middleware(StockCanonicalMiddleware), Middleware(CalendarCanonicalMiddleware)],
+    middleware=[Middleware(AppCanonicalMiddleware)],
 )

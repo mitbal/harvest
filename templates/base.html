@@ -175,8 +175,11 @@
     .pager { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 
     /* Footer */
-    footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 24px 0 32px; border-top: 1px solid var(--line); color: #587066; font-size: 13px; }
-    footer nav { display: flex; flex-wrap: wrap; gap: 16px; }
+    footer { display: flex; flex-direction: column; gap: 18px; padding: 24px 0 32px; border-top: 1px solid var(--line); color: #587066; font-size: 13px; }
+    footer h2 { font-size: 12px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+    .foot-tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px 16px; padding: 0; margin: 0; list-style: none; }
+    .foot-bottom { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
+    .foot-bottom nav { display: flex; flex-wrap: wrap; gap: 16px; }
     footer a { color: #335c4b; font-weight: 700; text-decoration: none; }
     footer a:hover { text-decoration: underline; text-underline-offset: 3px; }
 
@@ -200,22 +203,36 @@
     <header class="masthead">
       <a class="brand" href="/"><img src="/app/static/home/favicon.webp" alt="" width="34" height="34">Panen Dividen</a>
       <nav class="topnav" aria-label="Utama">
-        <a href="/stock_picker"{% if section == 'stocks' %} aria-current="page"{% endif %}>Screener Saham Dividen</a>
-        <a href="/kalender-dividen"{% if section == 'calendar' %} aria-current="page"{% endif %}>Kalender Dividen</a>
-        <a class="btn lime sm" href="/">Buka aplikasi</a>
+        {% for link in site.nav %}<a href="{{ link.url }}"{% if section and section == link.section %} aria-current="page"{% endif %}>{{ link.label }}</a>
+        {% endfor %}        <a class="btn lime sm" href="/">Buka aplikasi</a>
       </nav>
     </header>
     <main>
       {% block content %}{% endblock %}
     </main>
     <footer>
-      <span>Data hanya untuk informasi, bukan rekomendasi jual/beli saham. Data bisa terlambat atau keliru; cek sumber resmi sebelum berinvestasi.</span>
-      <nav aria-label="Komunitas dan dukungan">
-        <a href="https://www.reddit.com/r/panendividen" target="_blank" rel="noreferrer">Komunitas</a>
-        <a href="https://blog.panendividen.com?utm_source=pd_web&amp;utm_medium=static_footer" target="_blank" rel="noreferrer">Blog</a>
-        <a href="https://trakteer.id/mitbal" target="_blank" rel="noreferrer">Dukung</a>
+      <nav aria-labelledby="foot-tools">
+        <h2 id="foot-tools">Alat Panen Dividen</h2>
+        <ul class="foot-tools">
+          {% for link in site.tools %}<li><a href="{{ link.url }}">{{ link.label }}</a></li>
+          {% endfor %}
+        </ul>
       </nav>
+      <div class="foot-bottom">
+        <span>Data hanya untuk informasi, bukan rekomendasi jual/beli saham. Data bisa terlambat atau keliru; cek sumber resmi sebelum berinvestasi.</span>
+        <nav aria-label="Komunitas dan dukungan">
+          <a href="https://www.reddit.com/r/panendividen" target="_blank" rel="noreferrer">Komunitas</a>
+          <a href="https://blog.panendividen.com?utm_source=pd_web&amp;utm_medium=static_footer" target="_blank" rel="noreferrer">Blog</a>
+          <a href="https://trakteer.id/mitbal" target="_blank" rel="noreferrer">Dukung</a>
+        </nav>
+      </div>
     </footer>
   </div>
+  {% block beacon %}
+  <script>
+    // Visits are logged from here, not when the HTML is served, so scrapers that never run scripts stay out of the log.
+    navigator.sendBeacon && navigator.sendBeacon('/visit/page', location.pathname + location.search);
+  </script>
+  {% endblock %}
 </body>
 </html>

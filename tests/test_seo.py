@@ -64,12 +64,16 @@ def client():
     app = Starlette(
         routes=[
             Route('/robots.txt', server.robots_txt),
+            Route('/sitemap.xml', server.sitemap_xml),
+            Route('/sitemap_pages.xml', server.sitemap_pages_xml),
             Route('/sitemap_stocks.xml', server.sitemap_stocks_xml),
             Route('/stock_picker/{ticker}', server.stock_page),
             Route('/stock_picker', streamlit_stub),
+            Route('/simulator', streamlit_stub),
+            Route('/visit/page', server.visit_beacon, methods=['POST']),
             Route('/visit/stock_page', server.visit_beacon, methods=['POST']),
         ],
-        middleware=[Middleware(server.StockCanonicalMiddleware)],
+        middleware=[Middleware(server.AppCanonicalMiddleware)],
     )
     return TestClient(app)
 
@@ -229,7 +233,7 @@ class TestVisitLog:
         with patch.object(server.visit_logger, 'info') as log:
             response = client.get('/stock_picker/bbca', headers=self.BROWSER)
         assert response.status_code == 200
-        assert "sendBeacon('/visit/stock_page'" in response.text
+        assert "sendBeacon('/visit/page'" in response.text
         log.assert_not_called()
 
     def test_beacon_from_browser_is_logged(self, client):
@@ -258,6 +262,94 @@ class TestVisitLog:
 
     def test_robots_keeps_crawlers_off_the_beacon(self, client):
         assert 'Disallow: /visit/' in client.get('/robots.txt').text
+
+    def test_old_beacon_path_still_logs(self, client):
+        # Stock pages cached before the beacon moved keep posting to /visit/stock_page
+        with patch.object(server.visit_logger, 'info') as log:
+            client.post('/visit/stock_page', content='/stock_picker/bbca', headers=self.BROWSER)
+        log.assert_called_once_with(f"VISIT | page=stock_page/BBCA.JK | ua={self.BROWSER['user-agent']}")
+
+    def test_calendar_page_view_is_logged_with_its_path(self, client):
+        with patch.object(server.visit_logger, 'info') as log:
+            client.post('/visit/page', content='/kalender-dividen/2026/desember?utm_source=reddit', headers=self.BROWSER)
+        log.assert_called_once_with(
+            f"VISIT | page=static/kalender-dividen/2026/desember | utm_source=reddit | ua={self.BROWSER['user-agent']}")
+
+    @pytest.mark.parametrize('path, page', [
+        ('/stock_picker/bbca', 'stock_page/BBCA.JK'),
+        ('/stock_picker/BBCA', 'stock_page/BBCA.JK'),
+        ('/kalender-dividen', 'static/kalender-dividen'),
+        ('/kalender-dividen/2027', 'static/kalender-dividen/2027'),
+        ('/kalender-dividen/2026/desember', 'static/kalender-dividen/2026/desember'),
+        ('/kalender-dividen/2026/<script>', None),
+        ('/kalender-dividen/26', None),
+        ('/kalender-dividen/', None),
+        ('/simulator', None),
+    ])
+    def test_beacon_page(self, path, page):
+        assert server.beacon_page(path) == page
+
+    def test_not_found_page_sends_no_beacon(self, client):
+        assert 'sendBeacon' not in client.get('/stock_picker/zzzz').text
+
+
+class TestSiteStructure:
+
+    def test_sitemap_index_lists_every_child_sitemap(self, client):
+        xml = client.get('/sitemap.xml').text
+        assert '<sitemapindex' in xml
+        for name in ('sitemap_pages.xml', 'sitemap_stocks.xml', 'sitemap_calendar.xml'):
+            assert f'<loc>https://panendividen.com/{name}</loc>' in xml
+
+    def test_pages_sitemap_lists_home_and_tools_without_a_static_page(self, client):
+        xml = client.get('/sitemap_pages.xml').text
+        assert '<loc>https://panendividen.com</loc>' in xml
+        assert '<loc>https://panendividen.com/simulator</loc>' in xml
+        assert '<loc>https://panendividen.com/stock_picker</loc>' in xml
+        # The calendar's app URL points at /kalender-dividen, which sitemap_calendar.xml already lists
+        assert '/calendar</loc>' not in xml
+        assert '/kalender-dividen</loc>' not in xml
+
+    def test_tool_with_a_static_page_is_listed_by_it(self):
+        pages = [{'app': '/simulator', 'static': '/simulasi-dividen', 'label': 'Simulasi Dividen'}]
+        with patch.object(seo, 'APP_PAGES', pages):
+            xml = seo.render_pages_sitemap()
+        assert '<loc>https://panendividen.com/simulasi-dividen</loc>' in xml
+        assert '/simulator</loc>' not in xml
+
+    def test_robots_lists_the_pages_sitemap(self, client):
+        assert 'Sitemap: https://panendividen.com/sitemap_pages.xml' in client.get('/robots.txt').text
+
+    def test_site_links_go_to_static_pages_when_they_exist(self):
+        links = seo.site_links()
+        assert [link['label'] for link in links['nav']] == ['Screener Saham Dividen', 'Kalender Dividen']
+        urls = {link['label']: link['url'] for link in links['tools']}
+        assert urls['Kalender Dividen'] == '/kalender-dividen'
+        assert urls['Simulasi Dividen'] == '/simulator'
+        assert len(links['tools']) == len(seo.APP_PAGES)
+
+    def test_footer_links_every_tool(self, client):
+        html = client.get('/stock_picker/bbca').text
+        footer = html.split('<footer>')[1]
+        for page in seo.APP_PAGES:
+            assert f'href="{seo.page_url(page)}"' in footer
+
+    def test_header_marks_the_current_section(self, client):
+        header = client.get('/stock_picker/bbca').text.split('<header class="masthead">')[1].split('</header>')[0]
+        assert '<a href="/stock_picker" aria-current="page">Screener Saham Dividen</a>' in header
+        assert '<a href="/kalender-dividen">Kalender Dividen</a>' in header
+
+    def test_app_without_a_rule_gets_no_canonical_header(self, client):
+        assert 'link' not in client.get('/simulator').headers
+
+    def test_middleware_follows_its_rules(self):
+        async def stub(request):
+            return PlainTextResponse('shell')
+
+        rules = {'/simulator': lambda params: f'https://panendividen.com/simulasi-dividen?sim={params.get("sim", "")}'}
+        app = Starlette(routes=[Route('/simulator', stub)], middleware=[Middleware(server.AppCanonicalMiddleware, rules=rules)])
+        response = TestClient(app).get('/simulator?sim=stock')
+        assert response.headers['link'] == '<https://panendividen.com/simulasi-dividen?sim=stock>; rel="canonical"'
 
 
 class TestCacheFailures:

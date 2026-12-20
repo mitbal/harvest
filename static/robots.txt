@@ -18,5 +18,6 @@ Allow: /
 Disallow: /visit/
 
 Sitemap: https://panendividen.com/sitemap.xml
+Sitemap: https://panendividen.com/sitemap_pages.xml
 Sitemap: https://panendividen.com/sitemap_stocks.xml
 Sitemap: https://panendividen.com/sitemap_calendar.xml

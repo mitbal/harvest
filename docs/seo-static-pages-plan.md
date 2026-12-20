@@ -28,8 +28,8 @@ These are the rules the stock and calendar pages already follow. Keep them.
    like `/kalender-dividen`. Titles lead with the search phrase and the year where it applies.
 3. **One CTA to the interactive tool**, with the state carried over in query params
    (`/stock_comparison?stocks=BBRI.JK,BBCA.JK`).
-4. **The Streamlit route points at the static page** with a `Link: rel="canonical"` header, as
-   `StockCanonicalMiddleware` and `CalendarCanonicalMiddleware` do now.
+4. **The Streamlit route points at the static page** with a `Link: rel="canonical"` header, from a
+   rule in `server.CANONICAL_RULES` (read by `AppCanonicalMiddleware`).
 5. **No Streamlit import.** Each module reads the same Redis frames the app reads, caches with
    `seo._TTLCache`, and is called through `run_in_threadpool`. `resolve()` returns
    `(status, body)` like `seo_calendar.resolve`: 200, 301 to the canonical slug, 404, and 503
@@ -268,6 +268,14 @@ week comes.
 
 ## Shared work (do first)
 
+Done 19 Dec 2026, see the progress log. Adding a page now takes these steps:
+
+- set `static` on its row of `seo.APP_PAGES` (and `nav: True` for a hub), which updates the header,
+  footer and `sitemap_pages.xml`
+- add its rule to `server.CANONICAL_RULES`
+- add its path pattern to `server._BEACON_PAGES`
+- give a new kind of page with many URLs its own child sitemap in `seo.SITEMAPS`
+
 1. **`templates/base.html`**: a header nav to the hubs (Saham Dividen, Kalender, Bandingkan,
    Simulasi, Strategi), and a footer with links to every hub and sibling list. Internal links
    are how Google finds and weighs the new pages.
@@ -325,3 +333,25 @@ ex-dates). Pages for dividend searches should be live by the end of January.
   logged-in ones, at the same URL. Pointing its canonical at `/rekam-jejak` is defensible
   (Google only ever sees the logged-out shell), but Google may ignore a canonical between pages
   this different. The alternative is no canonical, plus a link from the hub to `/rekam-jejak`.
+
+## Progress log
+
+- **19 Dec 2026, shared work (phase 1).**
+  - `seo.APP_PAGES` lists every tool with its static page (`None` until built). The base
+    template's header nav and the footer's "Alat Panen Dividen" list come from it, through the
+    Jinja global `site`.
+  - `server.AppCanonicalMiddleware` replaces the stock and calendar middlewares. Its rules are
+    in `server.CANONICAL_RULES`.
+  - `/sitemap.xml` is now a sitemap index of `sitemap_pages.xml`, `sitemap_stocks.xml` and
+    `sitemap_calendar.xml`. The new `sitemap_pages.xml` lists the home page and each tool by its
+    static page, or by its app URL until that page exists. `static/sitemap.xml` is deleted, and
+    robots.txt lists the new sitemap.
+  - The visit beacon moved to `base.html` and posts to `/visit/page`, so calendar pages are
+    counted too (`page=static/kalender-dividen/...`). Stock pages keep the `stock_page/BBCA.JK`
+    shape. Not-found pages send no beacon. `/visit/stock_page` stays for pages cached before the
+    move.
+  - The inline SVG chart helper (`seo.bar_chart`, `_bars.html`) was already done with the
+    restyle.
+  - Tests are in `tests/test_seo.py` (`TestSiteStructure`, new `TestVisitLog` cases), and the
+    calendar fixture now uses the merged middleware. Not run yet.
+  - Left open: resubmit `/sitemap.xml` in Search Console after deploy.
