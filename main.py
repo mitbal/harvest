@@ -26,15 +26,16 @@ logging.getLogger('streamlit.web.server.media_file_handler').setLevel(logging.CR
 logging.getLogger('streamlit.runtime.websocket_session_manager').setLevel(logging.ERROR)
 
 
-page_home = st.Page('home.py', title='Home', icon='🪙')
-page_screener = st.Page('apps/screener/stock_picker.py', title='Screener', icon='💸')
-page_calendar = st.Page('apps/calendar/calendar.py', title='Calendar', icon='📅')
-page_porto = st.Page('apps/porto/porto_overview.py', title='Portfolio', icon='💰')
-page_simulator = st.Page('apps/simulator/simulator.py', title='Simulator', icon='🎮')
+page_home = st.Page('home.py', title='Home', icon=':material/home:')
+page_screener = st.Page('apps/screener/stock_picker.py', title='Screener', icon=':material/filter_list:')
+page_calendar = st.Page('apps/calendar/calendar.py', title='Calendar', icon=':material/calendar_month:')
+page_porto = st.Page('apps/porto/porto_overview.py', title='Portfolio', icon=':material/account_balance_wallet:')
+page_simulator = st.Page('apps/simulator/simulator.py', title='Simulator', icon=':material/calculate:')
 
-page_market_watch = st.Page('apps/screener/market_watch.py', title='Heatmap', icon='📡')
-page_comparison = st.Page('apps/screener/stock_comparison.py', title='Comparison', icon='⚖️')
-page_best_timing = st.Page('apps/calendar/best_timing.py', title='Timing', icon='🎯', url_path='best_timing')
+page_market_watch = st.Page('apps/screener/market_watch.py', title='Heatmap', icon=':material/grid_view:')
+page_comparison = st.Page('apps/screener/stock_comparison.py', title='Comparison', icon=':material/balance:')
+page_best_timing = st.Page('apps/calendar/best_timing.py', title='Timing', icon=':material/track_changes:',
+                           url_path='best_timing')
 
 # page_market_animation = st.Page('apps/screener/market_watch_animation.py', title='Market Animation', icon='📽️')
 # page_history = st.Page('apps/history/history_overview.py', title='Historical Breakdown', icon='🧭')
@@ -42,18 +43,29 @@ page_best_timing = st.Page('apps/calendar/best_timing.py', title='Timing', icon=
 # page_article = st.Page('apps/article/article.py', title='Analysis Article', icon='📰')
 # Supporter-only trading pages show a lock instead of their icon to everyone else.
 
-_lock = (lambda icon: icon) if has_access() else (lambda icon: '🔒')
-page_my_trades = st.Page('apps/trading/my_trades.py', title='My Trades', icon='📒')
-page_backtester = st.Page('apps/trading/backtester.py', title='Value Play', icon=_lock('📈'))
-page_swing_trading = st.Page('apps/trading/swing_trading.py', title='Swing Play', icon=_lock('⚡'), url_path='day_trading')
-page_dividend_play = st.Page('apps/trading/dividend_play.py', title='Dividend Play', icon=_lock('🎣'))
+_lock = (lambda icon: icon) if has_access() else (lambda icon: ':material/lock:')
+page_my_trades = st.Page('apps/trading/my_trades.py', title='My Trades', icon=':material/menu_book:')
+page_backtester = st.Page('apps/trading/backtester.py', title='Value Play', icon=_lock(':material/trending_up:'))
+page_swing_trading = st.Page('apps/trading/swing_trading.py', title='Swing Play', icon=_lock(':material/bolt:'),
+                             url_path='day_trading')
+page_dividend_play = st.Page('apps/trading/dividend_play.py', title='Dividend Play', icon=_lock(':material/phishing:'))
+
+# Links that leave the app sit at the bottom of the menu and open in a new tab.
+# Blog clicks are attributed on the blog side via UTM params; donation clicks are
+# tracked by the GA listener in prep_index_html.py, which watches every link.
+page_blog = st.Page('https://blog.panendividen.com?utm_source=pd_web&utm_medium=sidebar',
+                    title='Read the blog', icon=':material/auto_stories:')
+page_reddit = st.Page('https://reddit.com/r/panendividen', title='Join r/panendividen', icon=':material/forum:')
+page_trakteer = st.Page('https://trakteer.id/mitbal', title='Support on Trakteer', icon=':material/favorite:')
+page_bmc = st.Page('https://buymeacoffee.com/mitbal', title='Buy me a coffee', icon=':material/coffee:')
 # The trading hub: open to everyone, the journal inside it is for supporters.
 # page_track_record = st.Page('apps/trading/track_record.py', title='Track Record', icon='🧾')
 
 
 pages = st.navigation(
     {
-        'Home': [page_home],
+        # An empty header puts Home at the top without a section label.
+        '': [page_home],
         'Dividend': [page_screener,
                  page_calendar,
                  page_best_timing,
@@ -74,8 +86,16 @@ pages = st.navigation(
                 page_swing_trading,
                 page_dividend_play,
                 # page_track_record,
-        ]
-    }
+        ],
+        'Community': [
+                page_blog,
+                page_reddit,
+                page_trakteer,
+                page_bmc,
+        ],
+    },
+    # Pages with their own sidebar controls would otherwise fold the menu behind "View more".
+    expanded=True,
 )
 
 # Redirect to portfolio only right after a fresh OAuth login.
@@ -140,6 +160,7 @@ if pages.title not in st.session_state['visited_pages']:
 
 st.html("""
 <style>
+    @import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap');
     /* Apply primary color to all page titles (st.title → h1) */
     h1 {
         color: #064E3B !important;
@@ -148,29 +169,56 @@ st.html("""
     /* GA event runner: no layout */
     [class*="st-key-hv-ga-"] { display: none !important; }
 
-    /* Make sidebar page names bigger */
-    [data-testid="stSidebarNav"] a span,
+    /* ---- Sidebar menu: light panel, small caps section labels, mint pill on the open page ---- */
+    [data-testid="stSidebarNav"] { font-family: 'Manrope', sans-serif; }
+    [data-testid="stSidebarNavItems"] { padding-top: 0.5rem; }
+    [data-testid="stNavSectionHeader"] {
+        margin-top: 1.25rem;
+        font-size: 0.75rem !important;
+        font-weight: 800 !important;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: #5C6D66 !important;
+    }
+    [data-testid="stNavSectionHeader"] * { font-weight: 800 !important; color: #5C6D66 !important; }
+    [data-testid="stSidebarNavLink"] {
+        min-height: 2.6rem;
+        padding-left: 0.75rem !important;
+        padding-right: 0.75rem !important;
+        border-radius: 12px !important;
+        gap: 0.85rem !important;
+    }
     [data-testid="stSidebarNavLink"] span {
-        font-size: 1.1rem !important;
+        font-size: 1rem !important;
+        font-weight: 500 !important;
+        color: #10251D !important;
+    }
+    [data-testid="stSidebarNavLink"] [data-testid="stIconMaterial"] { color: #3C5148 !important; }
+    [data-testid="stSidebarNavLink"]:hover { background-color: #F1F5F3 !important; }
+    [data-testid="stSidebarNavLink"][aria-current="page"] { background-color: #E3F1EB !important; }
+    [data-testid="stSidebarNavLink"][aria-current="page"] span,
+    [data-testid="stSidebarNavLink"][aria-current="page"] [data-testid="stIconMaterial"] {
+        color: #064E3B !important;
+        font-weight: 700 !important;
+    }
+    /* Supporter tools in amber, like the wheat accent on the home page */
+    [data-testid="stSidebarNavLink"][href*="/backtester"] span,
+    [data-testid="stSidebarNavLink"][href*="/day_trading"] span,
+    [data-testid="stSidebarNavLink"][href*="/dividend_play"] span,
+    [data-testid="stSidebarNavLink"][href*="/backtester"] [data-testid="stIconMaterial"],
+    [data-testid="stSidebarNavLink"][href*="/day_trading"] [data-testid="stIconMaterial"],
+    [data-testid="stSidebarNavLink"][href*="/dividend_play"] [data-testid="stIconMaterial"] {
+        color: #8A4207 !important;
+    }
+    /* Links that open a new tab get an arrow */
+    [data-testid="stSidebarNavLink"][target="_blank"]::after {
+        content: "↗";
+        margin-left: auto;
+        color: #5C6D66;
+        font-size: 0.95rem;
     }
 </style>
 """)
-
-with st.sidebar:
-    st.html(f'Support me on<br/>'+'<a href="https://trakteer.id/mitbal" target="_blank"><img id="wse-buttons-preview" src="https://cdn.trakteer.id/images/embed/trbtn-red-1.png?date=18-11-2023" height="40" style="border:0px;height:40px;" alt="Trakteer Saya"></a> ')
-    st.markdown('[!["Buy Me A Coffee"](https://www.buymeacoffee.com/assets/img/custom_images/orange_img.png)](https://buymeacoffee.com/mitbal)')
-    st.html(f'Join the Community!<br/>'+'<a href="https://reddit.com/r/panendividen" target="_blank"><img id="wse-buttons-preview" src="https://images.icon-icons.com/2530/PNG/512/reddit_button_icon_151844.png" height="30" style="border:0px;height:40px;" alt="Reddit r/panendividen"></a> ')
-    # Blog clicks are attributed on the blog side via UTM params; a client-side
-    # fetch back to Streamlit never reaches Python, so it cannot be logged here.
-    st.html(
-        'Read the Blog!<br/>'
-        '<a href="https://blog.panendividen.com?utm_source=pd_web&amp;utm_medium=sidebar" target="_blank" '
-        'rel="noreferrer" '
-        'style="display:inline-flex;align-items:center;gap:6px;background:#ffffff;'
-        'color:#14532D;padding:6px 14px;border-radius:6px;text-decoration:none;'
-        'font-weight:600;font-size:0.85rem;">✍️ blog.panendividen.com</a>'
-    )
-    st.divider()
 
 # GA events queued in callbacks or before an st.rerun(), then the ones this page queued
 analytics.flush()

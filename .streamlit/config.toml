@@ -5,9 +5,13 @@ backgroundColor = "#EFF1EF"
 # backgroundColor = '#F5F8F6'
 secondaryBackgroundColor = "#d7e0dd"
 dataframeHeaderBackgroundColor = '#d7e0dd'
+showSidebarBorder = true
 
 [theme.sidebar]
-backgroundColor = "#14532D"
+backgroundColor = "#FBFCFB"
+secondaryBackgroundColor = "#F1F5F3"
+textColor = "#10251D"
+borderColor = "#DBE3DF"
 
 [server]
 enableStaticServing = true
