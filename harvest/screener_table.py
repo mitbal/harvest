@@ -12,7 +12,7 @@ import streamlit as st
 
 
 # Column kinds the frontend knows how to draw. Anything else is drawn as plain text.
-KINDS = {'rank', 'number', 'pct', 'yield', 'signed', 'sector', 'text', 'score'}
+KINDS = {'rank', 'number', 'pct', 'yield', 'signed', 'sector', 'text', 'score', 'date'}
 
 _HTML = """
 <div class="pdt">
@@ -31,6 +31,7 @@ _CSS = """
   border-radius: 16px;
   overflow: hidden;
 }
+.pdt.bare { border: 0; border-radius: 0; }
 .pdt-scroll { overflow: auto; max-height: var(--pdt-height, 405px); }
 .pdt-table {
   width: 100%;
@@ -83,7 +84,7 @@ _CSS = """
 .pdt-table .c-sym { position: sticky; left: 72px; z-index: 1; text-align: left; min-width: 260px; box-shadow: 1px 0 0 #edf1ef; }
 .pdt-table thead .c-rank, .pdt-table thead .c-sym { z-index: 3; }
 
-.pdt-table tbody tr { cursor: pointer; }
+.pdt.selectable .pdt-table tbody tr { cursor: pointer; }
 .pdt-table tbody tr:hover td { background: #f5f8f6; }
 .pdt-table tbody tr.sel td { background: #e3f1eb; }
 .pdt-table tbody tr:last-child td { border-bottom: 0; }
@@ -165,7 +166,7 @@ function initials(ticker) {
 }
 
 function cell(col, value, scoreMax) {
-  const align = col.kind === 'sector' || col.kind === 'text' ? ' class="l"' : ''
+  const align = ['sector', 'text', 'date'].includes(col.kind) ? ' class="l"' : ''
   if (value === null || value === undefined || value === '') return `<td${align}><span class="na">–</span></td>`
   const d = col.decimals ?? 2
   const suffix = esc(col.suffix ?? '')
@@ -187,6 +188,11 @@ function cell(col, value, scoreMax) {
     }
     case 'text':
       return `<td class="l">${esc(value)}</td>`
+    case 'date': {
+      const day = new Date(`${String(value).slice(0, 10)}T00:00:00`)
+      const shown = isNaN(day) ? String(value) : day.toLocaleDateString('en-GB', {day: '2-digit', month: 'short', year: 'numeric'})
+      return `<td class="l">${esc(shown)}</td>`
+    }
     case 'score': {
       const width = scoreMax > 0 ? Math.max(3, Math.round(value / scoreMax * 100)) : 0
       return `<td><span class="score"><span class="track"><span class="fill" style="display:block;width:${width}%"></span></span><span>${fmt(value, d)}</span></span></td>`
@@ -226,14 +232,17 @@ function render(state) {
     const active = sort && sort.key === col.key
     const ariaSort = active ? ` aria-sort="${sort.dir === 'asc' ? 'ascending' : 'descending'}"` : ''
     const arrow = active ? `<span class="pdt-arrow" aria-hidden="true">${sort.dir === 'asc' ? '▲' : '▼'}</span>` : ''
-    const left = col.kind === 'sector' || col.kind === 'text' || col.key === '__stock' ? ' l' : ''
+    const left = ['sector', 'text', 'date'].includes(col.kind) || col.key === '__stock' ? ' l' : ''
     const title = col.help ? ` title="${esc(col.help)}"` : ''
     return `<th scope="col" class="${extraClass}${left}"${ariaSort}${title}><button type="button" data-sort="${esc(col.key)}">${esc(col.label)}${arrow}</button></th>`
   }
+  const showStock = data.show_stock !== false
+  root.classList.toggle('bare', data.bare === true)
+  root.classList.toggle('selectable', data.selectable !== false)
   const stockCol = {key: '__stock', label: 'Stock', help: 'Click a row to open the stock below'}
   root.querySelector('thead').innerHTML = '<tr>'
     + (rankCol ? header(rankCol, 'c-rank') : '')
-    + header(stockCol, 'c-sym')
+    + (showStock ? header(stockCol, 'c-sym') : '')
     + rest.map(col => header(col)).join('')
     + '</tr>'
 
@@ -255,7 +264,7 @@ function render(state) {
     const tags = (row.sy ? '<span class="tag tag-s" title="Syariah-compliant">S</span>' : '')
       + (row.so ? '<span class="tag tag-b" title="State-owned">BUMN</span>' : '')
     const name = row.n ? `<span class="sym-name">${esc(row.n)}</span>` : ''
-    const symbol = `<td class="c-sym"><div class="sym">${logo}<div class="sym-text"><div class="sym-top">`
+    const symbol = !showStock ? '' : `<td class="c-sym"><div class="sym">${logo}<div class="sym-text"><div class="sym-top">`
       + `<button type="button" class="sym-btn">${esc(row.t)}</button>${tags}</div>${name}</div></div></td>`
     const cells = columns.map((col, i) => {
       if (col === rankCol) return ''
@@ -304,7 +313,7 @@ export default function (component) {
         // Rank is already shown best first, so its first click reverses it.
         const key = sortButton.dataset.sort
         const current = SORTS.get(state.data.user_key)
-        const textFirst = key === '__stock' || ['sector', 'text'].includes(
+        const textFirst = key === '__stock' || ['sector', 'text', 'date'].includes(
           (state.data.columns.find(c => c.key === key) || {}).kind)
         const first = textFirst ? 'asc' : 'desc'
         let next
@@ -317,7 +326,7 @@ export default function (component) {
         return
       }
       const row = event.target.closest('tbody tr[data-id]')
-      if (!row) return
+      if (!row || state.data.selectable === false) return
       root.querySelectorAll('tbody tr.sel').forEach(tr => { tr.classList.remove('sel'); tr.removeAttribute('aria-selected') })
       row.classList.add('sel')
       row.setAttribute('aria-selected', 'true')
@@ -424,3 +433,44 @@ def screener_table(df: pd.DataFrame, columns: list[dict], *, key: str, selected:
     )
     clicked = getattr(result, 'selected', None)
     return clicked if isinstance(clicked, str) else None
+
+
+def data_table(df: pd.DataFrame, columns: list[dict], *, key: str, visible_rows: int = 10,
+               bare: bool = True) -> None:
+    """
+    A plain table in the same style as the screener: no stock cell, rows are not clickable.
+    ``columns`` is as for screener_table; a ``kind='date'`` column takes ISO date strings.
+    ``bare`` drops the outer border, for a table that already sits inside a card.
+    """
+    spec = [
+        {
+            'key': col['key'],
+            'label': col.get('label', col['key']),
+            'help': col.get('help'),
+            'kind': col.get('kind') if col.get('kind') in KINDS else 'number',
+            'decimals': col.get('decimals', 2),
+            'suffix': col.get('suffix'),
+            'strong': bool(col.get('strong')),
+        }
+        for col in columns
+    ]
+    frame = df.reset_index(drop=True)
+    keys = [col['key'] for col in spec]
+    rows = [
+        {'id': str(i), 't': '', 'v': [_clean(value) for value in record]}
+        for i, record in enumerate(frame.reindex(columns=keys).itertuples(index=False, name=None))
+    ]
+    _TABLE(
+        key=key,
+        data={
+            'user_key': key,
+            'columns': spec,
+            'rows': rows,
+            'selected': None,
+            'visible_rows': int(visible_rows),
+            'show_stock': False,
+            'selectable': False,
+            'bare': bool(bare),
+        },
+        on_selected_change=lambda: None,
+    )

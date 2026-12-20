@@ -27,7 +27,7 @@ from harvest import dscore
 from harvest.dscore import MC_PENALTY_MIDPOINT
 from harvest import page_ui as ui
 from harvest import screens
-from harvest.screener_table import screener_table
+from harvest.screener_table import data_table, screener_table
 from harvest.utils import setup_logging
 
 
@@ -463,9 +463,8 @@ def add_anchor(name):
 
 
 _T = ui.TOKENS
-# Scoped to the research section, so the rest of the screener page keeps its look. Cards keep the
-# page's canvas colour rather than white, because the charts and tables inside them draw on that
-# colour too; a rounded border and the type styles from harvest/page_ui.py define them instead.
+# Scoped to the research section. The section itself is a white card (main.py); the cards and
+# tiles inside it are outlined, with the type styles from harvest/page_ui.py.
 _RESEARCH_CARD_BORDER = '#cdd8d3'
 _RESEARCH_STYLES = f"""
 <style>
@@ -479,9 +478,6 @@ _RESEARCH_STYLES = f"""
 .st-key-research-body [data-testid="stMetric"] {{
   background: transparent; border: 1px solid {_RESEARCH_CARD_BORDER}; border-radius: 14px;
   padding: 12px 16px; min-height: 106px;
-}}
-.st-key-research-body [data-testid="stMetricLabel"] p {{
-  font-size: 12.5px; font-weight: 700; color: {_T['muted']};
 }}
 .st-key-research-body [data-testid="stMetricValue"] {{
   font-size: 1.5rem; font-weight: 800; letter-spacing: -.02em; color: {_T['ink']};
@@ -568,22 +564,59 @@ def _scroll_to_anchor(name):
         height=1,
     )
 
+# Band chip colours by the st.metric delta colour each band uses
+_BAND_CHIP = {
+    'green': ('#dcf2e3', '#166534'),
+    'orange': ('#fdf0d5', '#8a4207'),
+    'red': ('#fde6db', '#9a3412'),
+    'gray': ('#f1f5f3', '#3c5148'),
+}
+
+
+def _score_card_head_html(title, score):
+    """Card title with its band chip, then the score out of 100 above a bar."""
+    esc = html.escape
+    band_label, band = _rating_band(score)
+    bg, fg = _BAND_CHIP.get(band, _BAND_CHIP['gray'])
+    rated = score is not None and np.isfinite(score)
+    value = f'{score:.0f}' if rated else 'N/A'
+    out_of = '<span style="font-size:15px;font-weight:700;color:#5c6d66">/100</span>' if rated else ''
+    width = max(2, min(100, round(score))) if rated else 0
+    return (
+        '<div style="font-family:Manrope,sans-serif;display:flex;flex-direction:column;gap:8px">'
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">'
+        f'<span style="font-size:15px;font-weight:800;letter-spacing:-.01em;color:#10251d">{esc(title)}</span>'
+        f'<span style="font-size:12px;font-weight:700;padding:3px 10px;border-radius:99px;background:{bg};'
+        f'color:{fg};white-space:nowrap">{esc(band_label)}</span></div>'
+        f'<div style="font-size:34px;font-weight:800;letter-spacing:-.03em;line-height:1;color:#10251d">'
+        f'{value}{out_of}</div>'
+        '<div style="height:6px;border-radius:3px;background:#e2e9e5">'
+        f'<div style="width:{width}%;height:6px;border-radius:3px;background:#073f2e"></div></div>'
+        '</div>'
+    )
+
+
+def _score_rows_html(rows):
+    """Label on the left, value on the right, one line each."""
+    esc = html.escape
+    lines = []
+    for label, value in rows.items():
+        shown = f'{value:,.2f}' if isinstance(value, float) else str(value)
+        lines.append(
+            '<div style="display:flex;justify-content:space-between;gap:12px;padding:6px 0;'
+            'border-bottom:1px solid #edf1ef">'
+            f'<span style="color:#5c6d66">{esc(label)}</span>'
+            f'<span style="color:#10251d;font-weight:700;text-align:right">{esc(shown)}</span></div>'
+        )
+    return f'<div style="font-family:Manrope,sans-serif;font-size:13.5px">{"".join(lines)}</div>'
+
+
 def render_rating_card(title, score, metrics_dict, chart=None, color=None, key=None):
-    if color is None:
-        color = get_rating_color(score)
-        
-    st.markdown(f"### {title}")
-    score_label = f'{score:.0f}/100' if np.isfinite(score) else 'N/A'
-    st.markdown(f"## <span style='color:{color}'>{score_label}</span>", unsafe_allow_html=True)
-    
-    for label, value in metrics_dict.items():
-        if isinstance(value, float):
-            st.write(f"**{label}**: {value:,.2f}")
-        else:
-            st.write(f"**{label}**: {value}")
-            
+    st.html(_score_card_head_html(title, score))
+    st.html(_score_rows_html(metrics_dict))
     if chart:
         st.altair_chart(chart, width='stretch', key=key, theme=None)
+
 
 def resolve_stock_data(stock_name, filtered_df, final_df, fin, cp_df, price_df, sdf, n_share):
     """Row from the ranking table, or stats computed on the fly for stocks outside it."""
@@ -607,13 +640,12 @@ def render_dashboard_view(stock_name, filtered_df, fin, cp_df, price_df, sdf, n_
     # Row 1
     r1c1, r1c2, r1c3 = st.columns(3)
     
-    card_height = 450
-    with r1c1.container(border=True, height=card_height):
-        st.markdown(f"### Overall Rating: {stock_name}")
+    # Tall enough for the Dividend card: head, three rows and two stacked charts
+    card_height = 480
+    with r1c1.container(key='score-card-overall', height=card_height, border=False):
         score = ratings['overall']
         color = get_rating_color(score)
-        st.markdown(f"# <span style='color:{color}'>{score:.0f}/100</span>", unsafe_allow_html=True)
-        # st.write("Based on average of 5 sub-ratings")
+        st.html(_score_card_head_html('Overall rating', score))
         
         categories = ['Valuation', 'Dividend', 'Growth', 'Profitability', 'Sector']
         data = [
@@ -623,15 +655,15 @@ def render_dashboard_view(stock_name, filtered_df, fin, cp_df, price_df, sdf, n_
         radar_option = hp.plot_radar_chart(categories, data, color=color)
         st_echarts(radar_option, height='250px')
         
-    with r1c2.container(border=True, height=card_height):
+    with r1c2.container(key='score-card-valuation', height=card_height, border=False):
         color = get_rating_color(ratings['valuation'])
         dist_chart = hp.plot_card_distribution(filtered_df, 'peRatio', metrics['pe'], color=color)
-        render_rating_card('Valuation Rating', ratings['valuation'], {
-            'Current PE': metrics['pe'],
+        render_rating_card('Valuation', ratings['valuation'], {
+            'Current P/E': metrics['pe'],
             'Assessment': 'Better than {:.0f}% of stocks'.format(ratings['valuation'])
         }, chart=dist_chart, color=color, key=f"chart_val_{stock_name}")
         
-    with r1c3.container(border=True, height=card_height):
+    with r1c3.container(key='score-card-dividend', height=card_height, border=False):
         color = get_rating_color(ratings['dividend'])
         
         zero_yield_stocks = (filtered_df['yield'] == 0).sum()
@@ -640,15 +672,16 @@ def render_dashboard_view(stock_name, filtered_df, fin, cp_df, price_df, sdf, n_
         yield_chart = hp.plot_card_distribution(yield_df, 'yield', metrics['yield'], color=color, height=80)
         years_chart = hp.plot_card_histogram(yield_df, 'numDividendYear', metrics['div_years'], color=color, height=80)
         dist_chart = (yield_chart & years_chart)
-        render_rating_card('Dividend Rating', ratings['dividend'], {
-            'Yield': f"{metrics['yield']:.2f}% | **Years Paid**: {metrics['div_years']:.0f}",
+        render_rating_card('Dividend', ratings['dividend'], {
+            'Yield': f"{metrics['yield']:.2f}%",
+            'Years paid': f"{metrics['div_years']:.0f}",
             'Assessment': 'Better than {:.0f}% of stocks'.format(ratings['dividend'])
         }, chart=dist_chart, color=color, key=f"chart_div_{stock_name}")
         
     # Row 2
     r2c1, r2c2, r2c3 = st.columns(3)
     
-    with r2c1.container(border=True, height=card_height):
+    with r2c1.container(key='score-card-sector', height=card_height, border=False):
         color = get_rating_color(ratings['sector'])
         sector_df = filtered_df[
             (filtered_df['sector'] == metrics['sector'])
@@ -665,26 +698,26 @@ def render_dashboard_view(stock_name, filtered_df, fin, cp_df, price_df, sdf, n_
             else f"Insufficient evidence ({metrics['sector_peer_count']} valid peers)"
         )
             
-        render_rating_card('Sector Rating', ratings['sector'], {
+        render_rating_card('Sector', ratings['sector'], {
             'Sector': metrics['sector'],
-            'In Sector Rank': sector_assessment,
+            'In-sector rank': sector_assessment,
         }, chart=dist_chart, color=color, key=f"chart_sect_{stock_name}")
         
-    with r2c2.container(border=True, height=card_height):
+    with r2c2.container(key='score-card-growth', height=card_height, border=False):
         color = get_rating_color(ratings['growth'])
         rev_chart = hp.plot_card_distribution(filtered_df, 'revenueGrowth', metrics['rev_growth'], color=color, height=80)
         inc_chart = hp.plot_card_distribution(filtered_df, 'netIncomeGrowth', metrics['net_growth'], color=color, height=80)
         dist_chart = (rev_chart & inc_chart)
-        render_rating_card('Growth Rating', ratings['growth'], {
-            'Rev Growth': f"{metrics['rev_growth']:.2f}%",
-            'Net Inc Growth': f"{metrics['net_growth']:.2f}%"
+        render_rating_card('Growth', ratings['growth'], {
+            'Revenue growth': f"{metrics['rev_growth']:.2f}%",
+            'Net income growth': f"{metrics['net_growth']:.2f}%"
         }, chart=dist_chart, color=color, key=f"chart_growth_{stock_name}")
         
-    with r2c3.container(border=True, height=card_height):
+    with r2c3.container(key='score-card-profitability', height=card_height, border=False):
         color = get_rating_color(ratings['profitability'])
         dist_chart = hp.plot_card_distribution(filtered_df, 'medianProfitMargin', metrics['margin'], color=color)
-        render_rating_card('Profitability Rating', ratings['profitability'], {
-            'Net Margin': f"{metrics['margin']:.2f}%",
+        render_rating_card('Profitability', ratings['profitability'], {
+            'Net margin': f"{metrics['margin']:.2f}%",
             'Assessment': 'Better than {:.0f}% of stocks'.format(ratings['profitability'])
         }, chart=dist_chart, color=color, key=f"chart_profit_{stock_name}")
 
@@ -722,13 +755,61 @@ def _profile_text(profile, field):
     return str(value) if isinstance(value, str) and value.strip() else ''
 
 
+# Sector dots, the same colours as the screener table's (harvest/screener_table.py)
+_SECTOR_COLORS = {
+    'Energy': '#d97706', 'Basic Materials': '#7c3aed', 'Industrials': '#2563eb',
+    'Financial Services': '#0e7490', 'Consumer Cyclical': '#db2777', 'Consumer Defensive': '#16a34a',
+    'Communication Services': '#ca8a04', 'Healthcare': '#0d9488', 'Real Estate': '#8b7355',
+    'Technology': '#4f46e5', 'Utilities': '#0891b2',
+}
+
+
+def _stock_identity_html(stock_name, sl, profile, stock_data, company_name, has_logo):
+    """Round logo (or initials), company name, then ticker · sector · industry and the S/BUMN tags."""
+    esc = html.escape
+    short = stock_name.removesuffix('.JK')
+    if has_logo:
+        ticker = quote(stock_name.split('.')[0], safe='')
+        badge = (f'<img src="{_LOGO_BASE[sl]}/{ticker}.svg" alt="{esc(company_name, quote=True)} logo" '
+                 'style="width:56px;height:56px;border-radius:50%;object-fit:cover;flex:none;'
+                 'background:#f1f5f3;box-shadow:0 0 0 1px #dbe3df">')
+    else:
+        badge = ('<span aria-hidden="true" style="width:56px;height:56px;border-radius:50%;flex:none;'
+                 'display:grid;place-items:center;background:#e3f1eb;color:#0b5c55;font-weight:800;'
+                 f'font-size:18px">{esc(short[:2])}</span>')
+
+    sector = _profile_text(profile, 'sector')
+    industry = _profile_text(profile, 'industry')
+    parts = [f'<span style="font-weight:800;color:#10251d">{esc(short)}</span>']
+    if sector:
+        dot = _SECTOR_COLORS.get(sector, '#8a9a93')
+        parts.append(f'<span style="display:inline-flex;align-items:center;gap:6px">'
+                     f'<span style="width:8px;height:8px;border-radius:50%;background:{dot}"></span>{esc(sector)}</span>')
+    if industry:
+        parts.append(esc(industry))
+    tag = ('<span style="font-size:11px;font-weight:800;line-height:18px;padding:0 6px;border-radius:5px;'
+           'background:{bg};color:{fg}">{text}</span>')
+    if stock_data.get('is_syariah') in (True, 1):
+        parts.append(tag.format(bg='#e3f1eb', fg='#0b5c55', text='Syariah'))
+    if stock_data.get('state_owned') in (True, 1):
+        parts.append(tag.format(bg='#f1f5f3', fg='#3c5148', text='BUMN'))
+    sep = '<span aria-hidden="true" style="color:#a8bcb2">·</span>'
+
+    return (
+        '<div style="display:flex;align-items:center;gap:16px;min-width:0;font-family:Manrope,sans-serif">'
+        f'{badge}<div style="min-width:0">'
+        f'<h2 style="margin:0;padding:0;font-size:24px;font-weight:800;letter-spacing:-.02em;'
+        f'line-height:1.2;color:#10251d">{esc(company_name)}</h2>'
+        '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:4px;'
+        f'font-size:13.5px;color:#5c6d66">{sep.join(parts)}</div>'
+        '</div></div>'
+    )
+
+
 def render_stock_header(stock_name, sl, cp_df, stock_data, filtered_df, final_df, currency):
     """Summary card for the selected stock: identity, price, yield, rank and overall rating."""
     profile = cp_df.loc[stock_name] if cp_df is not None and stock_name in cp_df.index else pd.Series(dtype=object)
     company_name = _profile_text(profile, 'companyName') or stock_name
-    subtitle = ' · '.join(
-        part for part in [stock_name, _profile_text(profile, 'sector'), _profile_text(profile, 'industry')] if part
-    )
 
     price = float(stock_data.get('price', 0) or 0)
     change = float(stock_data.get('changes', 0) or 0)
@@ -742,25 +823,12 @@ def render_stock_header(stock_name, sl, cp_df, stock_data, filtered_df, final_df
     # Logos are only published for stocks in the ranking universe.
     has_logo = final_df is not None and stock_name in final_df.index
 
-    with st.container(border=True):
-        if has_logo:
-            logo_col, name_col, price_col, yield_col, rank_col, rating_col = st.columns(
-                [1, 5, 2, 2, 2, 2], vertical_alignment='center'
-            )
-            ticker = quote(stock_name.split('.')[0], safe='')
-            alt_text = html.escape(f'{company_name} logo', quote=True)
-            logo_col.markdown(
-                f'<img src="{_LOGO_BASE[sl]}/{ticker}.svg" alt="{alt_text}" '
-                'style="width:100%;max-width:72px;max-height:72px;object-fit:contain;"/>',
-                unsafe_allow_html=True,
-            )
-        else:
-            name_col, price_col, yield_col, rank_col, rating_col = st.columns(
-                [6, 2, 2, 2, 2], vertical_alignment='center'
-            )
-        with name_col:
-            st.subheader(company_name, anchor=False)
-            st.caption(subtitle)
+    with st.container(key='stock-header'):
+        identity_col, price_col, yield_col, rank_col, rating_col = st.columns(
+            [5, 2, 2, 2, 2], vertical_alignment='center'
+        )
+        with identity_col:
+            st.html(_stock_identity_html(stock_name, sl, profile, stock_data, company_name, has_logo))
 
         price_col.metric(
             'Price', _format_price(price, currency),
@@ -894,15 +962,19 @@ def render_dividend_history(sdf, stock_name, filtered_df, fin=None, n_share=None
             st.altair_chart(yearly_dividend_chart, width='stretch', theme=None)
 
         with col_table, _card(':material/receipt_long:', 'Payment log', f'{len(sdf):,} ex-dates'):
-            st.dataframe(
-                sdf[['date', 'adjDividend']],
-                column_config={
-                    'date': st.column_config.DateColumn('Ex-Date'),
-                    'adjDividend': st.column_config.NumberColumn('Dividend', format=f'%,.{div_decimals}f'),
-                },
-                hide_index=True,
-                height=395,
-                width='stretch',
+            payments = pd.DataFrame({
+                'date': pd.to_datetime(sdf['date']).dt.strftime('%Y-%m-%d'),
+                'adjDividend': sdf['adjDividend'],
+            })
+            # Nine rows (about 370px) sit level with the chart beside it; older ex-dates scroll.
+            data_table(
+                payments,
+                [
+                    dict(key='date', label='Ex-date', kind='date'),
+                    dict(key='adjDividend', label='Dividend', decimals=div_decimals, strong=True),
+                ],
+                key=f'payment_log_{stock_name}',
+                visible_rows=9,
             )
     else:
         st.warning('No dividend history available for this stock.')

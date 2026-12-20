@@ -264,6 +264,36 @@ st.html("""
         border-radius: 16px !important;
     }
 
+    /* Stock detail: the summary header, the research section and each score card are white cards */
+    .st-key-stock-header,
+    .st-key-research-body,
+    [class*="st-key-score-card-"] {
+        background-color: #FFFFFF;
+        border: 1px solid #DBE3DF;
+        border-radius: 16px;
+        padding: 18px 20px;
+    }
+    @media (max-width: 640px) {
+        .st-key-stock-header,
+        .st-key-research-body,
+        [class*="st-key-score-card-"] { padding: 14px; }
+    }
+
+    /* Number tiles everywhere: small uppercase labels like the table headers, heavy values */
+    [data-testid="stMetricLabel"] p {
+        font-size: 11.5px !important;
+        font-weight: 800 !important;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: #5C6D66 !important;
+    }
+    [data-testid="stMetricValue"] {
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        color: #10251D;
+    }
+    [data-testid="stMetricDelta"] { font-weight: 700; }
+
     /* Links that open a new tab get an arrow */
     [data-testid="stSidebarNavLink"][target="_blank"]::after {
         content: "↗";

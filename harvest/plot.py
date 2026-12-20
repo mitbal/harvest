@@ -41,6 +41,8 @@ _ALTAIR_THEME_NAME = 'harvest-professional'
 def _altair_theme() -> alt.theme.ThemeConfig:
     """Return the shared visual vocabulary for every Altair chart."""
     return alt.theme.ThemeConfig({'config': {
+        # Streamlit otherwise fills each chart with the page colour, which shows on white cards.
+        'background': 'transparent',
         'font': 'Inter, ui-sans-serif, system-ui, sans-serif',
         'view': {'stroke': None},
         'axis': {
@@ -91,7 +93,7 @@ def _altair_theme() -> alt.theme.ThemeConfig:
         'line': {'strokeWidth': 2.25},
         'point': {'filled': True, 'size': 55},
         'area': {'opacity': 0.18},
-        'arc': {'stroke': CHART_SURFACE, 'strokeWidth': 2},
+        'arc': {'stroke': '#FFFFFF', 'strokeWidth': 2},
         'concat': {'spacing': 16},
     }})
 
@@ -654,6 +656,12 @@ def plot_candlestick(
     return chart
 
 
+def _clear(hex_color):
+    """The same colour, fully transparent, so an area fill fades into whatever card it sits on."""
+    value = str(hex_color)
+    return value + '00' if value.startswith('#') and len(value) == 7 else 'rgba(255, 255, 255, 0)'
+
+
 def plot_pe_distribution(df, pe, axis_label=None, height=300):
     valid = df['pe'].replace([float('inf'), -float('inf')], float('nan')).dropna() if 'pe' in df.columns else pd.Series()
     if valid.empty:
@@ -664,7 +672,7 @@ def plot_pe_distribution(df, pe, axis_label=None, height=300):
         line={'color': CHART_PRIMARY_DARK},
         color=alt.Gradient(
             gradient='linear',
-            stops=[alt.GradientStop(color=CHART_SURFACE, offset=0),
+            stops=[alt.GradientStop(color=_clear(CHART_PRIMARY), offset=0),
                 alt.GradientStop(color=CHART_PRIMARY, offset=1)],
             x1=1,
             x2=1,
@@ -1519,7 +1527,7 @@ def plot_card_distribution(
         )
     else:
         stops = [
-            alt.GradientStop(color=CHART_SURFACE, offset=0),
+            alt.GradientStop(color=_clear(fill_color_hex), offset=0),
             alt.GradientStop(color=fill_color_hex, offset=1)
         ]
         kde = alt.Chart(plot_df).transform_density(
