@@ -2022,10 +2022,9 @@ filter_controls = full_table_section.container(
     gap='medium',
 )
 
-# Ownership option -> its value in harvest.dscore.filter_ownership and in the URL (?ownership=bumn)
+# Ownership option -> its value in harvest.dscore.filter_ownership and in the URL (?ownership=swasta)
 OWNERSHIP_OPTIONS = {
     'All': None,
-    'BUMN (+Anak)': 'bumn',
     'No BUMN (+Anak)': 'swasta',
 }
 # Syariah option -> its URL value (?syariah=1)
@@ -2043,7 +2042,7 @@ def filter_by_ownership(df, choice):
 def _init_from_url(key, param, options):
     """Start a filter widget from its query param, so links such as /stock_picker?syariah=1 open filtered.
 
-    The static list pages (/saham-dividen/syariah, /saham-dividen/bumn) link here this way.
+    The static Syariah list page (/saham-dividen/syariah) links here this way.
     """
     if key not in st.session_state:
         by_value = {value: option for option, value in options.items() if value}

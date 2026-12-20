@@ -411,7 +411,6 @@ def test_ownership_filter_hides_bumn_and_subsidiaries():
     )
 
     assert sp.filter_by_ownership(df, 'No BUMN (+Anak)').index.tolist() == ['ASII.JK']
-    assert sp.filter_by_ownership(df, 'BUMN (+Anak)').index.tolist() == ['BBRI.JK', 'PTBA.JK']
     assert len(sp.filter_by_ownership(df, 'All')) == 3
     assert len(sp.filter_by_ownership(df, None)) == 3
 

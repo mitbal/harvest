@@ -165,8 +165,10 @@ class TestPage:
         assert 'href="/saham-dividen/sektor/keuangan"' in html
         assert 'href="/stock_picker?syariah=1"' in html
 
-    def test_bumn_page_sends_to_the_filtered_screener(self, client):
-        assert 'href="/stock_picker?ownership=bumn"' in client.get('/saham-dividen/bumn').text
+    def test_bumn_page_sends_to_the_full_screener(self, client):
+        html = client.get('/saham-dividen/bumn').text
+        assert 'href="/stock_picker"' in html
+        assert 'ownership=bumn' not in html
 
     def test_missing_company_names_still_render(self, client):
         with patch.object(seo, 'load_company_names', return_value={}):
@@ -224,13 +226,12 @@ class TestAppCanonical:
         ('', '/saham-dividen'),
         ('?market=ID', '/saham-dividen'),
         ('?syariah=1', '/saham-dividen/syariah'),
-        ('?ownership=bumn', '/saham-dividen/bumn'),
     ])
     def test_screener_points_at_its_list(self, client, query, canonical):
         link = client.get(f'/stock_picker{query}').headers['link']
         assert link == f'<https://panendividen.com{canonical}>; rel="canonical"'
 
-    @pytest.mark.parametrize('query', ['?market=US', '?ownership=swasta', '?syariah=1&ownership=bumn'])
+    @pytest.mark.parametrize('query', ['?market=US', '?ownership=swasta', '?ownership=bumn', '?syariah=1&ownership=swasta'])
     def test_views_without_a_list_get_no_header(self, client, query):
         assert 'link' not in client.get(f'/stock_picker{query}').headers
 

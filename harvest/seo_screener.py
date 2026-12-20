@@ -247,9 +247,9 @@ def _spec(slug, sector, tables, year):
             'title': f'Saham BUMN Pembagi Dividen {year}: {len(pool)} Saham, Yield & Ranking',
             'h1': f'Saham BUMN Pembagi Dividen {year}',
             'what': 'saham BUMN dan anak usaha BUMN membagikan dividen',
-            'rank_note': 'Ranking Dividend Score dihitung ulang di antara saham BUMN dan anak usaha BUMN saja, sama '
-                         'dengan filter kepemilikan di screener.',
-            'app_url': f'{APP_PATH}?ownership=bumn',
+            'rank_note': 'Ranking Dividend Score dihitung ulang di antara saham BUMN dan anak usaha BUMN saja.',
+            # The screener can hide BUMN but not show only BUMN, so this opens the full list
+            'app_url': APP_PATH,
         }
     if slug == 'konsisten':
         pool = _payers(full[full['numDividendYear'] >= CONSISTENT_MIN_YEARS])
@@ -482,7 +482,7 @@ def resolve(list_raw=None, sector_raw=None, today=None):
 
 
 def app_canonical(params):
-    """Canonical page for the bare screener (no ``stock=``): the hub, or the Syariah or BUMN list it is filtered to.
+    """Canonical page for the bare screener (no ``stock=``): the hub, or the Syariah list it is filtered to.
 
     None for the S&P 500 list and for filter combinations no static page shows.
     """
@@ -494,8 +494,6 @@ def app_canonical(params):
         return None
     if syariah:
         return seo.SITE_URL + list_path('syariah')
-    if ownership == 'bumn':
-        return seo.SITE_URL + list_path('bumn')
     if ownership:
         return None
     return seo.SITE_URL + HUB_PATH
