@@ -232,96 +232,99 @@ st.html("""
         padding-bottom: 0.35rem;
     }
 
-    .kpi-card {
-        --kpi-accent: #16845b;
-        background: var(--secondary-background-color);
-        border: 1px solid color-mix(in srgb, var(--text-color) 16%, transparent);
-        border-top: 3px solid var(--kpi-accent);
-        border-radius: 10px;
-        padding: 0.55rem 0.9rem;
-        min-height: 78px;
+    /* KPI row: white tiles like the screener's cards; the income tile leads in the brand green */
+    .porto-kpis {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        gap: 12px;
+        margin-bottom: 0.5rem;
+        font-variant-numeric: tabular-nums;
+    }
+    @media (min-width: 1100px) {
+        .porto-kpis { grid-template-columns: 1.3fr 1fr 1fr 1fr 1.1fr; }
+    }
+    /* Each tile keeps its accent colour from the earlier design as a strip along the top */
+    .porto-kpi {
+        --accent: #16845b;
+        background: #ffffff;
+        border: 1px solid #dbe3df;
+        border-top: 3px solid var(--accent);
+        border-radius: 16px;
+        padding: 14px 16px;
         display: flex;
         flex-direction: column;
-        justify-content: center;
+        gap: 4px;
+        min-width: 0;
     }
-
-    .kpi-card-primary {
-        background: color-mix(in srgb, var(--secondary-background-color) 78%, var(--kpi-accent));
-        border-color: color-mix(in srgb, var(--text-color) 18%, var(--kpi-accent));
-        border-top-color: var(--kpi-accent);
-    }
-
-    .kpi-card-income { --kpi-accent: #149766; }
-    .kpi-card-target { --kpi-accent: #d39219; }
-    .kpi-card-yield { --kpi-accent: #2878c8; }
-    .kpi-card-invested { --kpi-accent: #7656b5; }
-    .kpi-card-market { --kpi-accent: #168f9c; }
-
-    .kpi-card:not(.kpi-card-primary) {
-        background: color-mix(in srgb, var(--secondary-background-color) 92%, var(--kpi-accent));
-    }
-
-    .kpi-label {
-        font-size: 0.78rem;
-        font-weight: 600;
-        color: color-mix(in srgb, var(--text-color) 68%, transparent);
+    .porto-kpi-label {
+        font-size: 11.5px;
+        font-weight: 800;
+        letter-spacing: .06em;
         text-transform: uppercase;
-        letter-spacing: 0.07em;
-        margin-bottom: 0.3rem;
+        color: #5c6d66;
     }
-
-    .kpi-value {
-        font-size: clamp(1.3rem, 2.1vw, 1.85rem);
+    .porto-kpi-value {
+        font-size: clamp(1.25rem, 1.8vw, 1.6rem);
+        font-weight: 800;
+        letter-spacing: -.02em;
+        line-height: 1.15;
+        color: #10251d;
         white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .porto-kpi-note {
+        font-size: 12.5px;
         font-weight: 700;
-        color: var(--text-color);
-        line-height: 1.1;
-        margin-bottom: 0.15rem;
+        color: #5c6d66;
+        margin-top: auto;
     }
+    .porto-kpi-note.up { color: #15803d; }
+    .porto-kpi-note.down { color: #c2410c; }
 
-    .kpi-delta {
-        font-size: 0.875rem;
-        font-weight: 500;
-    }
+    .porto-kpi.income { --accent: #149766; }
+    .porto-kpi.target { --accent: #d39219; }
+    .porto-kpi.yield { --accent: #2878c8; }
+    .porto-kpi.invested { --accent: #7656b5; }
+    .porto-kpi.market { --accent: #168f9c; }
 
-    .delta-positive { color: #16a34a; }
-    .delta-negative { color: #dc2626; }
-    .delta-neutral { color: color-mix(in srgb, var(--text-color) 68%, transparent); }
+    .porto-kpi.lead { background: #073f2e; border-color: #073f2e; border-top-color: var(--accent); }
+    .porto-kpi.lead .porto-kpi-label { color: #a7c7b8; }
+    .porto-kpi.lead .porto-kpi-value { color: #ffffff; font-size: clamp(1.45rem, 2.2vw, 1.95rem); }
+    .porto-kpi.lead .porto-kpi-note { color: #d7f35a; }
 
-    @media (max-width: 700px) {
-        .kpi-card,
-        .kpi-card-primary {
-            min-height: 74px;
-            padding: 0.55rem 0.8rem;
-        }
+    .porto-kpi-bar { height: 6px; border-radius: 3px; background: #e2e9e5; overflow: hidden; margin: 4px 0 2px; }
+    .porto-kpi-bar span { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+    .porto-kpi-bar.done span { background: #15803d; }
+
+    @media (max-width: 640px) {
+        .porto-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+        .porto-kpi.lead { grid-column: 1 / -1; }
+        .porto-kpi { padding: 12px 14px; }
     }
 </style>
 """)
 
-def render_kpi(label, value, delta=None, delta_value=None, emphasis=False, tone=None):
-    delta_html = ""
-    if delta:
-        if delta_value is None or delta_value == 0:
-            cls = "delta-neutral"
-        elif delta_value > 0:
-            cls = "delta-positive"
-        else:
-            cls = "delta-negative"
-        delta_html = f'<div class="kpi-delta {cls}">{html.escape(delta)}</div>'
-
-    card_classes = ['kpi-card']
-    if emphasis:
-        card_classes.append('kpi-card-primary')
-    if tone:
-        card_classes.append(f'kpi-card-{tone}')
-    card_class = ' '.join(card_classes)
-    st.html(f"""
-        <div class="{card_class}">
-            <div class="kpi-label">{html.escape(label)}</div>
-            <div class="kpi-value">{html.escape(value)}</div>
-            {delta_html}
-        </div>
-    """)
+def kpi_tile(label, value, note=None, change=None, lead=False, progress=None, accent=''):
+    """One KPI tile's markup. change colours the note (gain green, loss orange); progress (0-100+)
+    draws a bar under the value; accent ('income', 'target', 'yield', 'invested' or 'market') picks
+    the colour of the strip along the top."""
+    note_cls = ''
+    if change is not None and change != 0:
+        note_cls = ' up' if change > 0 else ' down'
+    note_html = f'<div class="porto-kpi-note{note_cls}">{html.escape(note)}</div>' if note else ''
+    bar_html = ''
+    if progress is not None:
+        width = max(0.0, min(100.0, progress))
+        done = ' done' if progress >= 100 else ''
+        bar_html = (f'<div class="porto-kpi-bar{done}" role="progressbar" aria-valuenow="{width:.0f}" '
+                    f'aria-valuemin="0" aria-valuemax="100"><span style="width:{width:.1f}%"></span></div>')
+    return (
+        f'<div class="porto-kpi{" lead" if lead else ""}{f" {accent}" if accent else ""}">'
+        f'<div class="porto-kpi-label">{html.escape(label)}</div>'
+        f'<div class="porto-kpi-value" title="{html.escape(value)}">{html.escape(value)}</div>'
+        f'{bar_html}{note_html}</div>'
+    )
 
 if 'porto_df' not in st.session_state:
     if st.user.is_logged_in:
@@ -613,49 +616,41 @@ df_display = df[['Symbol', 'Available Lot', 'avg_price', 'total_invested', 'div_
 
 
 # --- KPIs ---
-summary_cols = st.columns([1.25, 1, 1, 1.15, 1.15])
-with summary_cols[0]:
-    render_kpi(
-        "Annual dividend income",
-        hpf.format_idr(annual_dividend),
-        f"{hpf.format_idr(annual_dividend / 12)} per month",
-        emphasis=True,
-        tone="income",
-    )
-with summary_cols[1]:
-    render_kpi(
-        "Goal progress",
-        f"{summary['target_progress']:.1f}%",
-        f"of {hpf.format_idr(target * 1_000_000)} per year",
-        emphasis=True,
-        tone="target",
-    )
 delta_val = total_yield_on_cost - baseline
-with summary_cols[2]:
-    render_kpi(
-        "Yield on cost",
-        f"{total_yield_on_cost:.2f}%",
-        f"{delta_val:+.2f} pts vs {baseline:.2f}% benchmark",
-        delta_value=delta_val,
-        tone="yield",
-    )
-with summary_cols[3]:
-    render_kpi(
-        "Total invested",
+market_delta = summary['market_delta']
+market_return = market_delta / total_investment * 100 if total_investment else 0.0
+st.html('<div class="porto-kpis">' + ''.join([
+    kpi_tile(
+        'Annual dividend income',
+        hpf.format_idr(annual_dividend),
+        f'{hpf.format_idr(annual_dividend / 12)} per month',
+        lead=True, accent='income',
+    ),
+    kpi_tile(
+        'Goal progress',
+        f"{summary['target_progress']:.1f}%",
+        f'of {hpf.format_idr(target * 1_000_000)} per year',
+        progress=summary['target_progress'], accent='target',
+    ),
+    kpi_tile(
+        'Yield on cost',
+        f'{total_yield_on_cost:.2f}%',
+        f'{delta_val:+.2f} pts vs {baseline:.2f}% benchmark',
+        change=delta_val, accent='yield',
+    ),
+    kpi_tile(
+        'Total invested',
         hpf.format_idr(total_investment),
         f"{len(df)} holdings · {df['sector'].nunique()} sectors",
-        tone="invested",
-    )
-market_delta = summary['market_delta']
-market_return = market_delta / total_investment * 100
-with summary_cols[4]:
-    render_kpi(
-        "Market value",
+        accent='invested',
+    ),
+    kpi_tile(
+        'Market value',
         hpf.format_idr(summary['market_value']),
-        f"{hpf.format_idr(market_delta, signed=True)} ({market_return:+.2f}%)",
-        delta_value=market_delta,
-        tone="market",
-    )
+        f'{hpf.format_idr(market_delta, signed=True)} ({market_return:+.2f}%)',
+        change=market_delta, accent='market',
+    ),
+]) + '</div>')
 
 
 # --- Holdings ---
