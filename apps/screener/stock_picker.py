@@ -23,6 +23,8 @@ import harvest.plot as hp
 from harvest import analytics
 import harvest.data as hd
 from harvest import chart_style as cs
+from harvest import dscore
+from harvest.dscore import MC_PENALTY_MIDPOINT
 from harvest import page_ui as ui
 from harvest.utils import setup_logging
 
@@ -39,15 +41,9 @@ if missing_config:
     st.error(f"Missing required configuration: {', '.join(missing_config)}.")
     st.stop()
 
-# Constants for Dividend Score (DScore) calculation
-PROJECTION_HORIZON_YRS = 5   # Number of forecast years for dividend extrapolation
-NORMAL_MARGIN_BUFFER = 1.25
-SUSTAINABLE_PAYOUT_RATIO = 0.80
+# The DScore formula and its constants live in harvest/dscore.py, shared with the static list pages
 MIN_VALUATION_OBSERVATIONS = 30
 MIN_SECTOR_PEERS = 3
-# Market cap at which the small-cap discount in DScore is 50%, in the table's currency.
-# IDR 3T is roughly USD 200M, so both markets discount the same economic size.
-MC_PENALTY_MIDPOINT = {'IDR': 3_000_000_000_000, 'USD': 200_000_000}
 # Ranking styles for the screener table. Each is a different DScore formula over the same factors.
 RANK_OPTIONS = ['Balanced', 'Income', 'Growth', 'Potential']
 RANK_HELP = {
@@ -81,17 +77,6 @@ RANK_HELP = {
         'years are scaled down.'
     ),
 }
-# Share of the score a stock keeps after cutting its whole dividend, in Growth
-SOFT_CUT_FLOOR = 0.25
-# Share of the score a stock keeps after cutting its whole dividend, in Income
-INCOME_CUT_FLOOR = 0.75
-# Income's yield cap in percent: higher than the 12% used elsewhere because Income leads with yield
-INCOME_MAX_YIELD = 15
-# Paying years before a stock counts in full, in Income and Potential
-INCOME_SEASONING_YRS = 3
-GROWTH_MAX_DIV_GROWTH = 0.15
-GROWTH_MIN_DIV_YEARS = 5
-GROWTH_MIN_YIELD = 1.0
 # Dividend discount model defaults. Terminal growth is perpetual, so it is capped near
 # long-run nominal growth and kept DDM_MIN_SPREAD points below the cost of equity,
 # where the Gordon formula stops being hypersensitive to small input changes.
@@ -2037,28 +2022,53 @@ filter_controls = full_table_section.container(
     gap='medium',
 )
 
-# Each option lists the state_owned tags it hides
+# Ownership option -> its value in harvest.dscore.filter_ownership and in the URL (?ownership=bumn)
 OWNERSHIP_OPTIONS = {
     'All': None,
-    'No BUMN (+Anak)': ['BUMN', 'Anak BUMN'],
+    'BUMN (+Anak)': 'bumn',
+    'No BUMN (+Anak)': 'swasta',
+}
+# Syariah option -> its URL value (?syariah=1)
+SYARIAH_OPTIONS = {
+    'All': None,
+    'Syariah only': '1',
 }
 
 
 def filter_by_ownership(df, choice):
-    """Drop the stocks whose state_owned tag the chosen ownership filter hides."""
-    statuses = OWNERSHIP_OPTIONS.get(choice)
-    if statuses is None or 'state_owned' not in df.columns:
-        return df
-    return df[~df['state_owned'].isin(statuses)]
+    """Keep or drop state-owned companies and their subsidiaries, per the chosen ownership option."""
+    return dscore.filter_ownership(df, OWNERSHIP_OPTIONS.get(choice))
+
+
+def _init_from_url(key, param, options):
+    """Start a filter widget from its query param, so links such as /stock_picker?syariah=1 open filtered.
+
+    The static list pages (/saham-dividen/syariah, /saham-dividen/bumn) link here this way.
+    """
+    if key not in st.session_state:
+        by_value = {value: option for option, value in options.items() if value}
+        st.session_state[key] = by_value.get(st.query_params.get(param), next(iter(options)))
+
+
+def _sync_to_url(key, param, options):
+    """Keep the URL shareable: write the filter's query param, or drop it at the default."""
+    value = options.get(st.session_state.get(key))
+    if value:
+        st.query_params[param] = value
+    else:
+        st.query_params.pop(param, None)
 
 
 is_syariah = False
 if sl == 'JKSE':
+    _init_from_url('syariah_filter', 'syariah', SYARIAH_OPTIONS)
     syariah_filter = table_controls.segmented_control(
         'Syariah filter',
         required=True,
-        options=['All', 'Syariah only'],
-        default='All',
+        options=list(SYARIAH_OPTIONS),
+        key='syariah_filter',
+        on_change=_sync_to_url,
+        args=('syariah_filter', 'syariah', SYARIAH_OPTIONS),
         width='content',
     )
     is_syariah = syariah_filter == 'Syariah only'
@@ -2077,11 +2087,14 @@ if sl != 'JKSE':
 # Old cached tables have no state_owned column until the pipeline reruns
 ownership_filter = 'All'
 if sl == 'JKSE' and 'state_owned' in final_df.columns:
+    _init_from_url('ownership_filter', 'ownership', OWNERSHIP_OPTIONS)
     ownership_filter = table_controls.segmented_control(
         'Ownership filter',
         required=True,
         options=list(OWNERSHIP_OPTIONS),
-        default='All',
+        key='ownership_filter',
+        on_change=_sync_to_url,
+        args=('ownership_filter', 'ownership', OWNERSHIP_OPTIONS),
         width='content',
     )
 
@@ -2136,154 +2149,7 @@ final_df = final_df[_keep]
 def _get_processed_df_cached(data_version, _df, mc_midpoint, rank_by='Balanced'):
     """Compute all derived columns and sort. Cached so it only runs when data changes."""
     del data_version
-    df = _df.copy()
-
-    df['marginTTM'] = df['earningTTM'] / df['revenueTTM'] * 100
-    df['mc_penalty'] = 1 / (1 + np.exp(-2 * (df['mktCap'] / mc_midpoint - 1)))
-
-    df['maximumCutPct'] = df['maximumCutPct'].apply(lambda x: min(x, 0) * -1)
-    df['max10CutPct']   = df['max10CutPct'].apply(lambda x: min(x, 0) * -1)
-    # Score on every 10y cut compounded. Tables without cum10CutPct fall back to the worst cut.
-    if 'cum10CutPct' in df.columns:
-        df['cum10CutPct'] = df['cum10CutPct'].fillna(df['max10CutPct'] * -1).apply(lambda x: min(x, 0) * -1)
-        score_cut_pct = df['cum10CutPct']
-    else:
-        score_cut_pct = df['max10CutPct']
-
-    return_cols = ['return_7d', 'return_1m', 'return_1y', 'return_10y', 'total_return_1y', 'total_return_10y']
-    for col in return_cols:
-        if col in df.columns:
-            df[col] = df[col] * 100
-
-    # ------------------------------------------------------------------
-    # Dividend Score: risk-adjusted projected forward yield
-    # ------------------------------------------------------------------
-    is_payer = df['yield'] > 0
-
-    # Score the smoothed dividend so a one-off spike paid as an ordinary dividend (e.g.
-    # disposal proceeds) doesn't count in full. Tables without scoreDiv fall back to lastDiv.
-    score_div = df['scoreDiv'].fillna(df['lastDiv']) if 'scoreDiv' in df.columns else df['lastDiv']
-    score_yield = df['yield'] * (score_div / df['lastDiv'].replace(0, np.nan)).fillna(1.0)
-
-    # 1. Projected forward yield: fractional dividend growth capped at +5%/yr and
-    #    floored at -20%/yr, so dividend cutters degrade gracefully instead of
-    #    having the whole score clip to 0.
-    # Capped at 1: dividend history can predate the listed IPO date (spin-offs, relistings),
-    #    which would otherwise push the growth boost past its cap.
-    reliability = (df['positiveYear'] / df['numOfYear'].replace(0, np.nan)).fillna(1.0).clip(upper=1.0)
-    growth_rate = (df['avgFlatAnnualDivIncrease'] / score_div.replace(0, np.nan)).clip(
-        hd.DIV_PROJECTION_MIN_GROWTH, hd.DIV_PROJECTION_MAX_GROWTH).fillna(0)
-    proj_div    = score_div * (1 + growth_rate * PROJECTION_HORIZON_YRS * reliability)
-    fwd_yield   = (proj_div / df['price'].replace(0, np.nan) * 100).clip(lower=0)
-
-    # 2. Single maturity factor (replaces the previous double-counted pair that
-    #    discounted a 5-year payer's yield by ~90%)
-    maturity = 1 - np.exp(-df['numDividendYear'] / 10)
-
-    # 3. Normalize earnings when the current net margin materially exceeds its
-    #    historical median. This prevents disposal gains and other one-off income from
-    #    making a proceeds-funded dividend appear sustainably covered. The 3-year median
-    #    is used when lower, so a company whose margins have shrunk isn't judged against
-    #    its old peak. Tables without recentProfitMargin use the 10-year median alone.
-    reported_earnings = pd.to_numeric(df['earningTTM'], errors='coerce')
-    revenue_ttm = pd.to_numeric(df['revenueTTM'], errors='coerce')
-    historical_margin = pd.to_numeric(df['medianProfitMargin'], errors='coerce') / 100
-    normal_margin = historical_margin
-    if 'recentProfitMargin' in df.columns:
-        recent_margin = pd.to_numeric(df['recentProfitMargin'], errors='coerce') / 100
-        normal_margin = np.fmin(historical_margin, recent_margin)
-    margin_supported_earnings = revenue_ttm * normal_margin.clip(lower=0) * NORMAL_MARGIN_BUFFER
-    can_normalize = (reported_earnings > 0) & (revenue_ttm > 0) & (historical_margin > 0)
-    organic_earnings = reported_earnings.where(
-        ~can_normalize,
-        np.minimum(reported_earnings, margin_supported_earnings),
-    )
-
-    dividend_cash = (
-        pd.to_numeric(score_yield, errors='coerce')
-        / 100
-        * pd.to_numeric(df['mktCap'], errors='coerce')
-    )
-    organic_payout = dividend_cash / organic_earnings.where(organic_earnings > 0)
-    sustain = (1 / np.maximum(1, organic_payout / SUSTAINABLE_PAYOUT_RATIO)).fillna(0)
-
-    # 4. A profit increase is treated as organic only to the extent that revenue
-    #    confirms it. This removes the score boost from income spikes without sales
-    #    growth while preserving downside from either declining measure.
-    organic_growth = np.minimum(
-        pd.to_numeric(df['revenueGrowthTTM'], errors='coerce'),
-        pd.to_numeric(df['netIncomeGrowthTTM'], errors='coerce'),
-    )
-    growth_adj = (1 + organic_growth.clip(-100, 25) / 100).fillna(1.0)
-
-    # 5. Yield capped at 12% so distressed high-yielders can't dominate on yield alone.
-    balanced_score = (
-        np.minimum(fwd_yield, 12)
-        * maturity
-        * (100 - score_cut_pct) / 100
-        * df['mc_penalty']
-        * growth_adj
-        * sustain
-        * is_payer  # gate: zero-yield stocks always score 0, below any payer
-    )
-
-    # Income and Growth reuse the factors above with a different lead: Income leads with the
-    # yield, Growth with dividend growth. Past cuts are a haircut rather than a gate: one
-    # skipped year in ten zeroes the Balanced score, which would hide most of the
-    # high-yielders that Income exists to surface.
-    seasoning = (df['numDividendYear'] / INCOME_SEASONING_YRS).clip(upper=1)
-    if rank_by == 'Potential':
-        # Judge the latest dividend against earnings instead of history: no cut penalty and
-        # no spike smoothing, but only the part that normalized earnings cover counts, so a
-        # dividend funded by a one-off gain or a peak-cycle margin is still marked down.
-        latest_yield = pd.to_numeric(df['yield'], errors='coerce')
-        latest_payout = latest_yield / 100 * pd.to_numeric(df['mktCap'], errors='coerce') / organic_earnings.where(
-            organic_earnings > 0)
-        covered_yield = latest_yield * (1 / np.maximum(1, latest_payout / SUSTAINABLE_PAYOUT_RATIO)).fillna(0)
-        df['DScore'] = (
-            np.minimum(covered_yield, 12) * growth_adj * np.sqrt(df['mc_penalty']) * seasoning * is_payer
-        )
-    elif rank_by == 'Income':
-        # Company size is not discounted: Income is the highest covered paycheck regardless of
-        # company size. Size and a clean record are what Balanced rewards.
-        income_yield = np.minimum(pd.to_numeric(score_yield, errors='coerce'), INCOME_MAX_YIELD)
-        income_cut_haircut = INCOME_CUT_FLOOR + (1 - INCOME_CUT_FLOOR) * (100 - score_cut_pct) / 100
-        df['DScore'] = income_yield * sustain * income_cut_haircut * seasoning * is_payer
-    elif rank_by == 'Growth':
-        raise_share = (df['positiveYear'] / df['numDividendYear'].replace(0, np.nan)).clip(0, 1).fillna(0)
-        div_growth = (df['avgFlatAnnualDivIncrease'] / score_div.replace(0, np.nan)).clip(
-            upper=GROWTH_MAX_DIV_GROWTH).fillna(0)
-        # The score leads with dividend growth alone; on high-yield markets adding the yield
-        # made the list a copy of Balanced. The yield only gates: the floor keeps token payers
-        # from ranking on growth alone.
-        cut_haircut = SOFT_CUT_FLOOR + (1 - SOFT_CUT_FLOOR) * (100 - score_cut_pct) / 100
-        eligible = (
-            (div_growth > 0)
-            & (df['numDividendYear'] >= GROWTH_MIN_DIV_YEARS)
-            & (df['yield'] >= GROWTH_MIN_YIELD)
-        )
-        df['DScore'] = (
-            100 * div_growth * raise_share
-            * sustain
-            * growth_adj
-            * np.sqrt(cut_haircut * df['mc_penalty'])
-            * eligible
-        )
-    else:
-        df['DScore'] = balanced_score
-
-    df['DScore'] = df['DScore'].clip(lower=0)  # safety net: score should never be negative
-
-    # Lexicographic ranking: dividend payers (yield > 0) always rank above non-payers,
-    # even when a payer's DScore is clipped to 0 (e.g. past dividend cuts) and would
-    # otherwise tie arbitrarily with zero-yield stocks. A negligible epsilon keeps the
-    # displayed score strictly positive for payers so score order matches rank order.
-    df['_is_payer'] = df['yield'] > 0
-    df['DScore'] = df['DScore'] + df['_is_payer'] * 1e-6
-    df = df.fillna(0).sort_values(['_is_payer', 'DScore'], ascending=False)
-    df = df.drop(columns='_is_payer')
-    df.insert(0, 'Rank', range(1, len(df) + 1))
-    return df
+    return dscore.score_table(_df, mc_midpoint, rank_by)
 
 
 def get_processed_df(df, currency='IDR', rank_by='Balanced'):

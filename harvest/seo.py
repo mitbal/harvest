@@ -44,7 +44,8 @@ _env = Environment(
 # - section: the ``section`` a template sets to mark its header link as the current page
 # - sitemap: list the page in sitemap_pages.xml; False when another sitemap already covers it
 APP_PAGES = [
-    {'app': '/stock_picker', 'static': None, 'label': 'Screener Saham Dividen', 'nav': True, 'section': 'stocks'},
+    {'app': '/stock_picker', 'static': '/saham-dividen', 'label': 'Screener Saham Dividen', 'nav': True,
+     'section': 'stocks'},
     {'app': '/calendar', 'static': '/kalender-dividen', 'label': 'Kalender Dividen', 'nav': True,
      'section': 'calendar', 'sitemap': False},  # in sitemap_calendar.xml
     {'app': '/best_timing', 'static': None, 'label': 'Waktu Beli Saham Dividen'},
@@ -60,6 +61,29 @@ APP_PAGES = [
 
 # Child sitemaps in the /sitemap.xml index, each served by its own route in server.py.
 SITEMAPS = ['sitemap_pages.xml', 'sitemap_stocks.xml', 'sitemap_calendar.xml']
+
+
+# FMP sector -> (URL slug, Indonesian name) of its /saham-dividen/sektor/<slug> page
+SECTORS = {
+    'Financial Services': ('keuangan', 'Keuangan & Perbankan'),
+    'Basic Materials': ('bahan-baku', 'Bahan Baku'),
+    'Consumer Defensive': ('konsumer-primer', 'Konsumer Primer'),
+    'Consumer Cyclical': ('konsumer-non-primer', 'Konsumer Non-Primer'),
+    'Energy': ('energi', 'Energi'),
+    'Industrials': ('industri', 'Industri'),
+    'Real Estate': ('properti', 'Properti & Real Estat'),
+    'Communication Services': ('telekomunikasi', 'Telekomunikasi & Media'),
+    'Utilities': ('utilitas', 'Utilitas'),
+    'Healthcare': ('kesehatan', 'Kesehatan'),
+    'Technology': ('teknologi', 'Teknologi'),
+}
+SCREENER_HUB_PATH = '/saham-dividen'
+
+
+def sector_path(sector):
+    """'/saham-dividen/sektor/keuangan' for 'Financial Services'; None for a sector without a page."""
+    entry = SECTORS.get(sector)
+    return f'{SCREENER_HUB_PATH}/sektor/{entry[0]}' if entry else None
 
 
 def page_url(page):
@@ -96,13 +120,14 @@ def render_sitemap_index():
     )
 
 
-def render_pages_sitemap():
-    """The home page and one URL per tool: its crawlable page, or the app until that page exists.
+def render_pages_sitemap(extra_paths=()):
+    """The home page, one URL per tool (its crawlable page, or the app until that page exists), then ``extra_paths``.
 
     An app URL with a static page declares that page canonical, so listing it as well would only send
-    crawlers to a page that points elsewhere.
+    crawlers to a page that points elsewhere. ``extra_paths`` are a tool's other pages, such as the screener lists.
     """
-    return _urlset([SITE_URL] + [SITE_URL + page_url(p) for p in APP_PAGES if p.get('sitemap', True)])
+    tools = [SITE_URL + page_url(p) for p in APP_PAGES if p.get('sitemap', True)]
+    return _urlset([SITE_URL] + tools + [SITE_URL + path for path in extra_paths])
 
 
 # Upstream failures (FMP 429s, CDN blips) are retried after this long, not after the full TTL.
@@ -138,6 +163,16 @@ class _TTLCache:
         with self._lock:
             self._data[key] = (now + ttl, value)
         return value
+
+    def peek(self, key, default=None):
+        """The cached value, or ``default`` when it is missing or expired; never loads."""
+        with self._lock:
+            hit = self._data.get(key)
+        return hit[1] if hit and time.monotonic() < hit[0] else default
+
+    def put(self, key, value, ttl=None):
+        with self._lock:
+            self._data[key] = (time.monotonic() + (self.ttl if ttl is None else ttl), value)
 
 
 _table_cache = _TTLCache(60 * 10)
@@ -218,6 +253,32 @@ def load_company_profile(symbol):
     return _profile_cache.get_or_set(symbol, _load)
 
 
+# FMP's profile endpoint takes several symbols in one call; list pages need at most a few dozen.
+_PROFILE_BATCH = 50
+
+
+def load_company_names(symbols):
+    """Company name per symbol ('' when unknown), for list pages.
+
+    Profiles not cached yet come from one FMP call per batch and are cached for the stock pages too. A failed
+    call leaves the names empty for a few minutes instead of failing the page.
+    """
+    missing = [s for s in dict.fromkeys(symbols) if _profile_cache.peek(s) is None]
+    for start in range(0, len(missing), _PROFILE_BATCH):
+        batch = missing[start:start + _PROFILE_BATCH]
+        try:
+            profiles = hd.get_company_profile(batch)
+        except Exception:
+            logger.exception('company profiles failed for %d symbols', len(batch))
+            for symbol in batch:
+                _profile_cache.put(symbol, {}, ttl=_FAILURE_TTL_SECONDS)
+            continue
+        profiles = profiles[~profiles.index.duplicated()]
+        for symbol in batch:
+            _profile_cache.put(symbol, profiles.loc[symbol].to_dict() if symbol in profiles.index else {})
+    return {s: _text((_profile_cache.peek(s) or {}).get('companyName')) for s in symbols}
+
+
 # ---------------------------------------------------------------------------
 # Formatting
 # ---------------------------------------------------------------------------
@@ -270,6 +331,21 @@ def fmt_market_cap(value):
         if value >= threshold:
             return f'Rp{value / threshold:.2f}'.replace('.', ',') + f' {unit}'
     return fmt_idr(value)
+
+
+def dividend_growth_pct(row):
+    """Average yearly dividend increase as a percent of the dividend; None for a stock that pays none now.
+
+    ``avgFlatAnnualDivIncrease`` is rupiah per share per year. It is measured against ``scoreDiv``, the dividend
+    DScore uses (one-off spikes smoothed), or ``lastDiv`` when that is missing.
+    """
+    increase = _num(row.get('avgFlatAnnualDivIncrease'))
+    base = _num(row.get('scoreDiv'))
+    if not base or base <= 0:
+        base = _num(row.get('lastDiv'))
+    if increase is None or not base or base <= 0:
+        return None
+    return increase / base * 100
 
 
 def fmt_date(value):
@@ -404,7 +480,7 @@ def build_stock_context(symbol):
         ('Dividend yield', dividend_yield),
         ('Dividen per saham (tahun fiskal terakhir)', last_div),
         ('Jumlah tahun membagi dividen', str(num_div_years) if num_div_years else '-'),
-        ('Rata-rata kenaikan dividen per tahun', fmt_pct(row.get('avgFlatAnnualDivIncrease'), 1)),
+        ('Rata-rata kenaikan dividen per tahun', fmt_pct(dividend_growth_pct(row), 1)),
         ('Pertumbuhan pendapatan (median 5 tahun)', fmt_pct(row.get('revenueGrowth'), 1)),
         ('Pertumbuhan laba bersih (median 5 tahun)', fmt_pct(row.get('netIncomeGrowth'), 1)),
         ('Kapitalisasi pasar', fmt_market_cap(row.get('mktCap'))),
@@ -414,6 +490,10 @@ def build_stock_context(symbol):
     ]
 
     canonical = stock_page_url(symbol)
+    crumbs = [('Panen Dividen', '/'), ('Saham Dividen', SCREENER_HUB_PATH)]
+    if sector_path(sector):
+        crumbs.append((SECTORS[sector][1], sector_path(sector)))
+    crumbs.append((ticker, f'/stock_picker/{ticker_slug(symbol)}'))
     latest = recent[0] if recent else None
     latest_ex = pd.to_datetime(latest['ex_date'], format='%d-%m-%Y', errors='coerce') if latest else pd.NaT
     today = _today()
@@ -477,9 +557,8 @@ def build_stock_context(symbol):
             {
                 '@type': 'BreadcrumbList',
                 'itemListElement': [
-                    {'@type': 'ListItem', 'position': 1, 'name': 'Panen Dividen', 'item': SITE_URL},
-                    {'@type': 'ListItem', 'position': 2, 'name': 'Ranking Screener', 'item': f'{SITE_URL}/stock_picker'},
-                    {'@type': 'ListItem', 'position': 3, 'name': ticker, 'item': canonical},
+                    {'@type': 'ListItem', 'position': i, 'name': name, 'item': SITE_URL + path.rstrip('/')}
+                    for i, (name, path) in enumerate(crumbs, start=1)
                 ],
             },
             *([{
@@ -512,6 +591,9 @@ def build_stock_context(symbol):
         'faq': faq,
         'description': _text(profile.get('description')),
         'sector': sector,
+        'sector_url': sector_path(sector),
+        'sector_name': SECTORS[sector][1] if sector in SECTORS else sector,
+        'crumbs': crumbs,
         'peers': _peers(table, symbol, sector),
         'app_url': f'/stock_picker?stock={symbol}',
         'updated': updated,

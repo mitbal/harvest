@@ -183,9 +183,38 @@ class TestRoutes:
         assert response.text == 'streamlit shell'
         assert response.headers['link'] == '<https://panendividen.com/stock_picker/bbca>; rel="canonical"'
 
-    @pytest.mark.parametrize('query', ['', '?stock=AAPL&market=US', '?stock=D05.SI'])
+    def test_app_link_with_market_id_gets_canonical_link_header(self, client):
+        # The screener and calendar build their own links with market=ID
+        response = client.get('/stock_picker?market=ID&stock=BBCA.JK')
+        assert response.headers['link'] == '<https://panendividen.com/stock_picker/bbca>; rel="canonical"'
+
+    @pytest.mark.parametrize('query', ['?stock=AAPL&market=US', '?stock=D05.SI'])
     def test_no_canonical_header_without_idx_stock(self, client, query):
         assert 'link' not in client.get(f'/stock_picker{query}').headers
+
+    def test_bare_screener_points_at_the_list_page(self, client):
+        assert client.get('/stock_picker').headers['link'] == '<https://panendividen.com/saham-dividen>; rel="canonical"'
+
+    def test_dividend_growth_is_a_percent_of_the_dividend(self):
+        # avgFlatAnnualDivIncrease is rupiah: Rp13,2 a year on a Rp336 dividend is 3,9%, not 13,2%
+        stats = dict(seo.build_stock_context('BBCA.JK')['stats'])
+        assert stats['Rata-rata kenaikan dividen per tahun'] == '3,9%'
+        assert dict(seo.build_stock_context('PURI.JK')['stats'])['Rata-rata kenaikan dividen per tahun'] == '-'
+
+    def test_dividend_growth_prefers_the_scored_dividend(self):
+        row = {'avgFlatAnnualDivIncrease': 10.0, 'scoreDiv': 200.0, 'lastDiv': 500.0}
+        assert seo.dividend_growth_pct(row) == 5.0
+        assert seo.dividend_growth_pct({**row, 'scoreDiv': float('nan')}) == 2.0
+
+    def test_breadcrumb_goes_through_the_lists_and_the_sector(self):
+        context = seo.build_stock_context('BBCA.JK')
+        assert context['crumbs'] == [
+            ('Panen Dividen', '/'), ('Saham Dividen', '/saham-dividen'),
+            ('Keuangan & Perbankan', '/saham-dividen/sektor/keuangan'), ('BBCA', '/stock_picker/bbca'),
+        ]
+        html = seo.render_stock_page('BBCA.JK')
+        assert '<a href="/saham-dividen/sektor/keuangan">Keuangan &amp; Perbankan</a>' in html
+        assert '"item": "https://panendividen.com/saham-dividen/sektor/keuangan"' in context['json_ld']
 
 
 class TestVisitLog:
@@ -284,6 +313,10 @@ class TestVisitLog:
         ('/kalender-dividen/2026/<script>', None),
         ('/kalender-dividen/26', None),
         ('/kalender-dividen/', None),
+        ('/saham-dividen', 'static/saham-dividen'),
+        ('/saham-dividen/syariah', 'static/saham-dividen/syariah'),
+        ('/saham-dividen/sektor/konsumer-non-primer', 'static/saham-dividen/sektor/konsumer-non-primer'),
+        ('/saham-dividen/<b>', None),
         ('/simulator', None),
     ])
     def test_beacon_page(self, path, page):
@@ -305,7 +338,10 @@ class TestSiteStructure:
         xml = client.get('/sitemap_pages.xml').text
         assert '<loc>https://panendividen.com</loc>' in xml
         assert '<loc>https://panendividen.com/simulator</loc>' in xml
-        assert '<loc>https://panendividen.com/stock_picker</loc>' in xml
+        assert '<loc>https://panendividen.com/saham-dividen</loc>' in xml
+        assert '<loc>https://panendividen.com/saham-dividen/syariah</loc>' in xml
+        assert '<loc>https://panendividen.com/saham-dividen/sektor/keuangan</loc>' in xml
+        assert '/stock_picker</loc>' not in xml
         # The calendar's app URL points at /kalender-dividen, which sitemap_calendar.xml already lists
         assert '/calendar</loc>' not in xml
         assert '/kalender-dividen</loc>' not in xml
@@ -336,7 +372,7 @@ class TestSiteStructure:
 
     def test_header_marks_the_current_section(self, client):
         header = client.get('/stock_picker/bbca').text.split('<header class="masthead">')[1].split('</header>')[0]
-        assert '<a href="/stock_picker" aria-current="page">Screener Saham Dividen</a>' in header
+        assert '<a href="/saham-dividen" aria-current="page">Screener Saham Dividen</a>' in header
         assert '<a href="/kalender-dividen">Kalender Dividen</a>' in header
 
     def test_app_without_a_rule_gets_no_canonical_header(self, client):

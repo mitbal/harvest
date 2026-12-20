@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% from "_bars.html" import bars %}
+{% set section = 'stocks' %}
+
+{% block meta %}
+  <meta name="description" content="{{ meta_description }}">
+  {% if noindex %}<meta name="robots" content="noindex">{% endif %}
+  <link rel="canonical" href="{{ canonical }}">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="id_ID">
+  <meta property="og:title" content="{{ title }}">
+  <meta property="og:description" content="{{ meta_description }}">
+  <meta property="og:url" content="{{ canonical }}">
+  <meta property="og:image" content="https://github.com/mitbal/harvest/blob/master/asset/calendar.png?raw=true">
+  <script type="application/ld+json">{{ json_ld | safe }}</script>
+{% endblock %}
+
+{% block content %}
+  <header class="top">
+    {% include "_crumbs.html" %}
+    <h1>{{ h1 }}</h1>
+    <p class="lead">{{ summary }}</p>
+    <div class="acts">
+      <a class="btn pri" href="{{ app_url }}">Buka di screener interaktif →</a>
+      <a class="btn ghost" href="/kalender-dividen">Kalender dividen</a>
+    </div>
+  </header>
+
+  <div class="row">
+    <section class="grow-2" aria-labelledby="ringkasan">
+      <div class="hd"><h2 id="ringkasan">Ringkasan</h2>{% if as_of %}<span class="note">Harga {{ as_of }}</span>{% endif %}</div>
+      <dl class="kpis" style="grid-template-columns: repeat(2, minmax(0, 1fr))">
+        {% for label, value in stats %}
+        <div class="kpi"><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+        {% endfor %}
+      </dl>
+    </section>
+    {% if chart %}
+    <section class="card grow-3">
+      <div class="hd"><h2>Dividend yield {{ chart.bars | length }} teratas</h2></div>
+      {{ bars(chart, chart_label) }}
+    </section>
+    {% endif %}
+  </div>
+
+  {% if rows %}
+  <section class="card flush">
+    <div class="hd"><h2>{{ h1 }}</h2><span class="note">{{ rows | length }} saham</span></div>
+    <div class="tw">
+      <table>
+        <thead>
+          <tr>
+            {% if numbered %}<th class="num">#</th>{% endif %}
+            <th class="num">Rank</th><th>Saham</th><th>Perusahaan</th><th class="num">Harga</th>
+            <th class="num">Yield</th><th class="num">Dividen terakhir</th><th class="num">Tahun dividen</th>
+            {% if extra_header %}<th class="num">{{ extra_header }}</th>{% endif %}
+            <th class="num">DScore</th><th class="num">Return 1 tahun</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+          <tr>
+            {% if numbered %}<td class="num">{{ row.position }}</td>{% endif %}
+            <td class="num">{{ row.rank }}</td>
+            <td><a class="tk" data-i="{{ row.ticker[:2] }}" href="{{ row.url }}" title="Dividen {{ row.ticker }}">{{ row.ticker }}</a></td>
+            <td>{{ row.company or '-' }}</td>
+            <td class="num">{{ row.price }}</td>
+            <td class="num strong">{{ row.yield }}</td>
+            <td class="num">{{ row.last_div }}</td>
+            <td class="num">{{ row.years }}</td>
+            {% if extra_header %}<td class="num">{{ row.extra }}</td>{% endif %}
+            <td class="num">{{ row.dscore }}</td>
+            <td class="num">{{ row.return_1y }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="note" style="margin: 10px 12px 6px">Yield dan dividen terakhir dari tahun fiskal terakhir. Return 1 tahun sudah termasuk dividen.</p>
+  </section>
+  {% endif %}
+
+  <section class="card">
+    <div class="hd"><h2>Cara kami menghitung ranking</h2></div>
+    <p>{{ rank_note }} Dividend Score (DScore) adalah perkiraan yield ke depan yang sudah disesuaikan dengan risikonya:</p>
+    <ul>
+      {% for line in method %}<li>{{ line }}</li>{% endfor %}
+    </ul>
+    <p class="note">Ranking ini alat bantu riset, bukan rekomendasi membeli atau menjual saham.</p>
+  </section>
+
+  {% with faq_heading = 'Pertanyaan Seputar ' ~ h1 %}{% include "_faq.html" %}{% endwith %}
+
+  <section class="card">
+    <div class="hd"><h2>Daftar saham dividen lainnya</h2></div>
+    <ul class="chips">
+      {% for link in lists %}
+      <li>{% if link.current %}<span class="current">{{ link.label }}</span>{% else %}<a class="plain" href="{{ link.url }}">{{ link.label }}</a>{% endif %}</li>
+      {% endfor %}
+    </ul>
+    <div class="hd" style="margin-top: 16px"><h2>Per sektor</h2></div>
+    <ul class="chips">
+      {% for link in sectors %}
+      <li>{% if link.current %}<span class="current">{{ link.label }}</span>{% else %}<a class="plain" href="{{ link.url }}">{{ link.label }}</a>{% endif %}</li>
+      {% endfor %}
+    </ul>
+    <p class="note" style="margin-top: 12px">Kapan saham-saham ini membagikan dividen? Lihat <a href="/kalender-dividen">kalender dividen saham Indonesia</a>.</p>
+  </section>
+
+  <section class="card dark">
+    <div class="hd" style="margin-bottom: 6px"><h2>Saring sendiri di Ranking Screener</h2></div>
+    <p style="margin-bottom: 14px">Filter sektor, yield minimum, P/E dan lama membagi dividen, ganti gaya ranking, lalu buka analisis lengkap setiap saham.</p>
+    <a class="btn lime" href="{{ app_url }}">Buka screener interaktif →</a>
+  </section>
+{% endblock %}

@@ -16,9 +16,7 @@
 
 {% block content %}
   <header class="top">
-    <nav class="crumbs" aria-label="Breadcrumb">
-      <a href="/">Panen Dividen</a><span class="sep">›</span><a href="/stock_picker">Ranking Screener</a><span class="sep">›</span>{{ ticker }}
-    </nav>
+    {% include "_crumbs.html" %}
     <div class="top-row">
       <span class="badge" data-i="{{ initials }}" aria-hidden="true"></span>
       <h1>Dividen Saham {{ ticker }} – {{ company }}</h1>
@@ -104,6 +102,7 @@
       <li><a href="{{ peer.url }}"><span class="tk" data-i="{{ peer.ticker[:2] }}">{{ peer.ticker }}</span><span class="note">yield {{ peer.yield }}</span></a></li>
       {% endfor %}
     </ul>
+    {% if sector_url %}<p class="note" style="margin-top: 10px"><a href="{{ sector_url }}">Ranking semua saham dividen sektor {{ sector_name }} →</a></p>{% endif %}
   </section>
   {% endif %}
 

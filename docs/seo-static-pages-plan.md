@@ -1,6 +1,6 @@
 # Static SEO pages for every tool
 
-Status: design, not started. Written 19 Dec 2026.
+Status: phases 1 and 2 built (19–20 Dec 2026), see the progress log. Written 19 Dec 2026.
 
 ## Why
 
@@ -89,7 +89,8 @@ Each page has:
   rata-rata saham BUMN?"
 - links to the sibling lists and to the calendar hub
 - CTA: `/stock_picker?syariah=1` and `?ownership=bumn`. The screener reads neither param today
-  (the Syariah and Ownership controls aren't bound to the URL), so add them in this phase
+  (the Syariah and Ownership controls aren't bound to the URL), so add them in this phase. Done: the
+  Ownership control gained a "BUMN (+Anak)" option, and both controls read and write these params
 
 Also:
 - change the stock page breadcrumb "Ranking Screener" from `/stock_picker` to `/saham-dividen`,
@@ -355,3 +356,29 @@ ex-dates). Pages for dividend searches should be live by the end of January.
   - Tests are in `tests/test_seo.py` (`TestSiteStructure`, new `TestVisitLog` cases), and the
     calendar fixture now uses the merged middleware. Not run yet.
   - Left open: resubmit `/sitemap.xml` in Search Console after deploy.
+- **20 Dec 2026, screener lists (phase 2).**
+  - The DScore formula moved from `apps/screener/stock_picker.py` to `harvest/dscore.py`
+    (`score_table`, `filter_ownership`), so the static lists and the screener rank with the same code.
+    The screener's cached wrapper now calls it.
+  - `harvest/seo_screener.py` and `templates/screener_list.html` serve `/saham-dividen`, the four lists
+    and the 11 sector pages. Routes, the `/stock_picker` canonical rule (bare → hub, `?syariah=1` and
+    `?ownership=bumn` → their lists) and the beacon pattern are in `server.py`. `sitemap_pages.xml`
+    lists every list and sector page, and `/stock_picker` left it.
+  - Company names come from one batched FMP profile call per page (`seo.load_company_names`), cached
+    with the stock pages' profiles. A failed call shows the tickers alone.
+  - Titles say next year from December on (`seo_screener.list_year`), so they read 2027 now.
+  - Changes from the design:
+    - **Konsisten:** `avgFlatAnnualDivIncrease` is rupiah per year, not a percent, so the list sorts
+      by it divided by the scored dividend. The title says "10 tahun atau lebih", because
+      `numDividendYear` counts paying years, not consecutive ones.
+    - **Summary and FAQ:** they give the median yield beside the mean, because a few very high
+      yields pull the mean up.
+  - Stock pages: the breadcrumb goes Panen Dividen › Saham Dividen › sector › ticker, and the sector
+    peers link to their sector page.
+    Their "Rata-rata kenaikan dividen per tahun" stat showed the rupiah increase as a percent (BBCA read
+    13,2% for Rp13 a year on Rp336). It now uses `seo.dividend_growth_pct`, the same number as the
+    Konsisten list. `_calendar_crumbs.html` was renamed `_crumbs.html`.
+  - `/stock_picker?market=ID&stock=…` now gets the stock page canonical too. The screener and the
+    calendar build their links with `market=ID`, and the rule accepted only `JKSE` and `IDX`.
+  - Tests: `tests/test_seo_screener.py`, plus updates in `tests/test_seo.py` and
+    `tests/apps/test_stock_picker.py`. Not run yet.

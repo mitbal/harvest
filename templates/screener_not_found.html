@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% set title = "Daftar saham tidak ditemukan | Panen Dividen" %}
+
+{% block meta %}
+  <meta name="robots" content="noindex">
+{% endblock %}
+
+{# Missing pages are not counted as visits. #}
+{% block beacon %}{% endblock %}
+
+{% block content %}
+  <header class="top">
+  <h1>Daftar saham tidak ditemukan</h1>
+  <p class="lead">Halaman ini tidak ada. Lihat ranking saham dividen terbaik atau saring sendiri di screener.</p>
+  </header>
+  <div class="acts">
+    <a class="btn pri" href="/saham-dividen">Daftar saham dividen →</a>
+    <a class="btn ghost" href="/stock_picker">Ranking Screener</a>
+  </div>
+{% endblock %}
