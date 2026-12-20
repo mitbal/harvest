@@ -142,6 +142,13 @@ _CSS = """
 .pdt.roomy .sym-text { flex-direction: column; align-items: flex-start; gap: 0; }
 .pdt.roomy .sym-name { line-height: 18px; max-width: 220px; }
 
+/* Compact rows and narrow cell padding, for small tables side by side (the calendar's twelve months) */
+.pdt.compact .pdt-table th, .pdt.compact .pdt-table td { padding: 4px 6px; font-size: 12.5px; line-height: 18px; }
+.pdt.compact .pdt-table thead th { padding: 0; }
+.pdt.compact .pdt-table thead th button { padding: 5px 6px; font-size: 10.5px; letter-spacing: .04em; }
+.pdt.compact .pdt-table th:first-child button, .pdt.compact .pdt-table td:first-child { padding-left: 0; }
+.pdt.compact .pdt-table th:last-child button, .pdt.compact .pdt-table td:last-child { padding-right: 0; }
+
 /* Long text (a test's evidence, a setup's parameters) wraps instead of stretching the table */
 .pdt-table td.wrap { white-space: normal; min-width: 220px; max-width: 420px; }
 .lnk { color: #066642; font-weight: 700; text-decoration: none; }
@@ -284,6 +291,7 @@ function render(state) {
   root.classList.toggle('bare', data.bare === true)
   root.classList.toggle('selectable', data.selectable !== false)
   root.classList.toggle('roomy', data.roomy === true)
+  root.classList.toggle('compact', data.compact === true)
   root.querySelector('.pdt-empty').textContent = data.empty_text || 'No rows to show.'
   const stockCol = {key: '__stock', label: 'Stock', help: 'Click a row to open the stock below'}
   root.querySelector('thead').innerHTML = '<tr>'
@@ -333,17 +341,17 @@ function render(state) {
 // The box is exactly as tall as the header plus the first N rows (and a sideways scrollbar,
 // if there is one), so no row is cut in half. Measured, with a fixed-size fallback for when
 // the table is not laid out yet (a hidden tab).
-const ROW_PX = 37, ROOMY_ROW_PX = 59, HEAD_PX = 35
+const ROW_PX = 37, ROOMY_ROW_PX = 59, COMPACT_ROW_PX = 27, HEAD_PX = 35, COMPACT_HEAD_PX = 27
 function fit(state) {
   const {root, data} = state
   const n = data.visible_rows || 10
-  const rowPx = data.roomy === true ? ROOMY_ROW_PX : ROW_PX
+  const rowPx = data.roomy === true ? ROOMY_ROW_PX : data.compact === true ? COMPACT_ROW_PX : ROW_PX
   const scroll = root.querySelector('.pdt-scroll')
   const head = root.querySelector('thead')
   const trs = root.querySelectorAll('tbody tr')
   let height = head.offsetHeight
   for (let i = 0; i < Math.min(n, trs.length); i++) height += trs[i].offsetHeight
-  if (!head.offsetHeight) height = HEAD_PX + rowPx * n
+  if (!head.offsetHeight) height = (data.compact === true ? COMPACT_HEAD_PX : HEAD_PX) + rowPx * n
   const scrollbar = Math.max(0, scroll.offsetHeight - scroll.clientHeight)
   root.style.setProperty('--pdt-height', `${height + scrollbar}px`)
 }
@@ -693,7 +701,7 @@ class _Selection(dict):
 
 def table(data, *, key: str, column_config: dict | None = None, column_order=None, hide_index: bool | None = None,
           height: int | None = None, on_select='ignore', selection_mode: str = 'single-row', bare: bool = False,
-          visible_rows: int | None = None, empty_text: str | None = None, **_ignored):
+          visible_rows: int | None = None, empty_text: str | None = None, compact: bool = False, **_ignored):
     """
     ``st.dataframe`` in the screener's table style: same ``column_config`` (number formats,
     progress bars, dates, ticks, lists), ``column_order`` and ``hide_index``; a pandas Styler keeps
@@ -702,6 +710,7 @@ def table(data, *, key: str, column_config: dict | None = None, column_order=Non
     With ``on_select`` ('rerun' or a callback) a click selects one row and a second click clears
     it; the result has ``.selection.rows`` like st.dataframe's. ``bare`` drops the outer border, for
     a table that sits inside a card. ``height`` in pixels becomes a number of visible rows.
+    ``compact`` uses shorter rows and narrow cell padding, for small tables side by side.
     """
     styler = data if hasattr(data, '_compute') and hasattr(data, 'data') else None
     frame = styler.data if styler is not None else data
@@ -786,6 +795,7 @@ def table(data, *, key: str, column_config: dict | None = None, column_order=Non
             'selectable': selectable,
             'toggle': selectable,
             'bare': bool(bare),
+            'compact': bool(compact),
             'empty_text': empty_text,
         },
         on_selected_change=(lambda: _on_click(key, index, on_select)) if selectable else (lambda: None),

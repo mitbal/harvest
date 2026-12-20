@@ -36,6 +36,8 @@ st.html("""
     [data-testid="stMainBlockContainer"] .st-key-pdx-card-cal-grid { padding: 14px 16px; }
     /* Full Year: the same tight padding, so the 4x3 image fits the card inside the content width */
     [data-testid="stMainBlockContainer"] .st-key-pdx-card-cal-year { padding: 14px 16px; }
+    /* Month Tables: tighter cards, so the twelve tables fit the first screen */
+    [data-testid="stMainBlockContainer"] [class*="st-key-pdx-card-cal-table-"] { padding: 10px 12px; }
     /* Previous/Next 32px tall instead of 40px, so the card's heading row is 32px */
     [data-testid="stMainBlockContainer"] :is(.st-key-cal_prev, .st-key-cal_next) button {
         min-height: 32px; padding-top: 0; padding-bottom: 0;
@@ -330,9 +332,11 @@ def payout_frequency_table(df):
     )
 
 
-def card_heading(title, note=''):
+def card_heading(title, note='', chip=''):
+    """A card's title, with an optional note under it and a chip on the right."""
     note_html = f'<p class="pdx-note" style="margin-top:3px">{ui.esc(note)}</p>' if note else ''
-    ui.render(f'<div class="pdx-hd"><div><h2 class="pdx-h2">{ui.esc(title)}</h2>{note_html}</div></div>')
+    chip_html = f'<span class="pdx-chip">{ui.esc(chip)}</span>' if chip else ''
+    ui.render(f'<div class="pdx-hd"><div><h2 class="pdx-h2">{ui.esc(title)}</h2>{note_html}</div>{chip_html}</div>')
 
 
 # Full-year calendar month size limits in pixels. lesley 0.4.0 draws square date cells of
@@ -524,19 +528,23 @@ if view_control == 'Full Year':
         payout_frequency_table(df)
 
 elif view_control == 'Month Tables':
-    # Month tables in the same 4x3 order as the calendar, each ranked by yield
-    st.subheader('Dividends per month')
+    # Month tables in the same 4x3 order as the calendar, each ranked by yield. No subheader and compact
+    # tables, so all twelve fit the first screen; the month names head the cards
     for first_month in (1, 5, 9):
-        row = st.columns(4)
+        row = st.columns(4, gap='small')
         for col, month in zip(row, range(first_month, first_month + 4)):
             with col, ui.card(f'cal-table-{month}', gap='xsmall'):
-                card_heading(calendar.month_name[month])
                 month_table = prep_div_table(df, month, market=market)
+                # The month's total, since the table shows only its first five rows
+                count = len(month_table)
+                card_heading(calendar.month_name[month], chip=f"{count} dividend{'' if count == 1 else 's'}" if count else '')
                 if month_table.empty:
                     st.caption('No ex-dividend dates.')
                 else:
-                    # Five rows per table, so the twelve months stay scannable; the rest scrolls inside the table
+                    # Five rows per table, so the twelve months stay scannable; the rest scrolls inside the table.
+                    # Rank (the row order already ranks by yield) and Price are left out so four tables fit across
                     table(month_table, key=f'cal_month_table_{month}', hide_index=True, visible_rows=5, bare=True,
+                          compact=True, column_order=['url_link', 'ex_date', 'div_yield', 'dividend'],
                           column_config=column_config)
     st.caption(projection_note)
 
