@@ -33,8 +33,12 @@ from harvest.utils import setup_logging
 
 st.set_page_config(page_title='Dividend Ranking - Panen Dividen', layout='wide')
 hp.enable_chart_theme()
-ui.page_title('Dividend Ranking',
-              'Rank stocks by dividend score, then open any one for its full analysis.')
+# The title row also holds the market switch and the stock search (filled in further down),
+# so the table's own toolbar fits on one line and the search is visible without scrolling.
+page_header = st.container(horizontal=True, vertical_alignment='center', gap='medium')
+with page_header:
+    ui.page_title('Dividend Ranking',
+                  'Rank stocks by dividend score, then open any one for its full analysis.')
 
 api_key = os.getenv('FMP_API_KEY')
 redis_url = os.getenv('REDIS_URL')
@@ -2043,16 +2047,43 @@ st.session_state.setdefault('_stock_picker_viewed', None)
 
 full_table_section = st.container(border=True)
 
-# Table controls share a single row: stock list, ranking style and table view. The filter bar
-# (quick screens, "Add filter" and the filter chips) is the row below.
-table_controls = full_table_section.container(
-    horizontal=True,
-    vertical_alignment='bottom',
-    gap='small',
+header_controls = page_header.container(
+    horizontal=True, width='content', vertical_alignment='center', gap='small',
 )
 
+# The table's toolbar is one row: quick screen, "Add filter" and the filter chips on the left;
+# ranking and table view right-aligned. Labels are hidden since the options name themselves.
+# It wraps on narrow screens.
+table_controls = full_table_section.container(
+    horizontal=True,
+    vertical_alignment='center',
+    gap='small',
+    key='screen-filters',
+)
+
+# The stock search is the page's main way into a stock, so it stands out from the other
+# controls: a forest outline with a mint ring, a magnifier icon and a taller box.
+_SEARCH_ICON = (
+    "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' "
+    "viewBox='0 0 24 24' fill='none' stroke='%23073f2e' stroke-width='2.4' stroke-linecap='round'%3E"
+    "%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E\")"
+)
+_SEARCH_STYLES = f"""
+<style>
+.st-key-stock-search [data-baseweb="select"] > div,
+.st-key-stock-search [data-baseweb="input"] {{
+  min-height: 2.75rem; border: 1.5px solid {_T['forest']}; border-radius: 12px;
+  background: #fff {_SEARCH_ICON} no-repeat 13px center;
+  padding-left: 30px; box-shadow: 0 0 0 4px {_T['mint']};
+}}
+.st-key-stock-search [data-baseweb="input"] > div {{ background: transparent; }}
+.st-key-stock-search input {{ font-weight: 600; color: {_T['ink']}; }}
+.st-key-stock-search input::placeholder {{ color: {_T['muted']}; }}
+</style>
+"""
+
 stock_options = ['Indonesian Stock', 'S&P 500 (US and World Stock)']
-# Short display labels keep the table control row on one line.
+# Short display labels keep the title row compact.
 _STOCK_LIST_LABELS = {
     'Indonesian Stock': 'Indonesia',
     'S&P 500 (US and World Stock)': 'S&P 500',
@@ -2068,7 +2099,7 @@ def _market_changed():
         st.query_params.pop(name, None)
 
 
-with table_controls:
+with header_controls:
     stock_select = st.segmented_control(
         'Stock List Selection',
         required=True,
@@ -2078,29 +2109,16 @@ with table_controls:
         key='sl',
         on_change=_market_changed,
         width='content',
+        label_visibility='collapsed',
     )
-    # Deselecting the active option returns None, which falls back to the default ranking.
-    rank_by = st.segmented_control(
-        'Rank by',
-        required=True,
-        options=RANK_OPTIONS,
-        default=RANK_OPTIONS[0],
-        key='rank_by',
-        width='content',
-        help='\n\n'.join(f'**{name}**: {text}' for name, text in RANK_HELP.items()),
-    ) or RANK_OPTIONS[0]
+    # The stock search is drawn here once the table has run, since a clicked row fills it in.
+    st.html(_SEARCH_STYLES)
+    stock_search_slot = st.container(width=320, key='stock-search')
 
 if stock_select == 'Indonesian Stock':
     sl = 'JKSE'
 else:
     sl = 'S&P500'
-
-filter_bar = full_table_section.container(
-    horizontal=True,
-    vertical_alignment='bottom',
-    gap='small',
-    key='screen-filters',
-)
 
 if sl == 'JKSE':
     key = 'div_score_jkse'
@@ -2112,9 +2130,6 @@ else:
 final_df = get_div_score_table(key)
 if sl != 'JKSE':
     final_df = final_df.drop('GOOGL', errors='ignore')
-
-# Created last so Table view ends the control row
-table_preset_slot = table_controls.container(width='content')
 
 # ---------------------------------------------------------------------------
 # Column pruning — keep only columns actually used in the page
@@ -2221,10 +2236,6 @@ def _remove_filter(filters_key, filter_key):
     st.session_state[filters_key].pop(filter_key, None)
 
 
-def _clear_filters(filters_key):
-    st.session_state[filters_key] = {}
-
-
 def _filter_editor(spec, value, filters_key, market_slug, sector_options):
     """The inside of a chip: the filter's input and Apply, or just its note for on/off filters."""
     if spec.help:
@@ -2290,17 +2301,19 @@ def render_filter_bar(container, df, market):
 
     with container:
         st.html(_CHIP_STYLES)
-        st.segmented_control(
-            'Quick screens', list(presets), key=preset_key, width='content',
+        st.selectbox(
+            'Quick screen', list(presets), index=None, key=preset_key,
+            format_func=lambda name: f'Screen: {name}', placeholder='Screen: Custom',
             on_change=_pick_preset, args=(filters_key, preset_key, presets),
+            label_visibility='collapsed', width=170,
         )
         st.selectbox(
             'Add filter',
             [spec.key for spec in screens.available_filters(market, columns) if spec.key not in active],
-            index=None, placeholder='+ Add filter', key=picker_key,
+            index=None, placeholder='+ Filter', key=picker_key,
             format_func=lambda k: f'{screens.SPECS[k].group} · {screens.SPECS[k].label}',
             on_change=_add_filter, args=(filters_key, picker_key, market, market_slug),
-            label_visibility='collapsed', width=210,
+            label_visibility='collapsed', width=120,
         )
         for filter_key, value in list(active.items()):
             spec = screens.SPECS.get(filter_key)
@@ -2310,15 +2323,31 @@ def render_filter_bar(container, df, market):
             if chip.open:
                 with chip:
                     _filter_editor(spec, value, filters_key, market_slug, sector_options)
-        if active:
-            st.button(
-                'Clear all', type='tertiary', key=f'screen_clear_{market_slug}',
-                on_click=_clear_filters, args=(filters_key,),
-            )
     return active
 
 
-active_filters = render_filter_bar(filter_bar, final_df, sl)
+active_filters = render_filter_bar(table_controls, final_df, sl)
+
+# Ranking and table view end the control row, pushed right. The Dividend score column's
+# header tooltip explains the chosen ranking.
+with table_controls:
+    st.space('stretch')
+    rank_by = st.selectbox(
+        'Rank by',
+        RANK_OPTIONS,
+        key='rank_by',
+        format_func=lambda option: f'Rank: {option}',
+        label_visibility='collapsed',
+        width=155,
+    ) or RANK_OPTIONS[0]
+    table_preset = st.selectbox(
+        'Table view',
+        list(_TABLE_PRESETS),
+        key='table_view',
+        format_func=lambda preset: f'View: {_TABLE_PRESET_LABELS.get(preset, preset)}',
+        label_visibility='collapsed',
+        width=170,
+    ) or 'Essentials'
 
 # ---------------------------------------------------------------------------
 # Cached compute pipeline — only re-runs when final_df changes
@@ -2399,14 +2428,6 @@ with full_table_section:
                                      help='Total return (Price + Dividend) in the last 10 years'),
         }
 
-        table_preset = table_preset_slot.segmented_control(
-            'Table view',
-            required=True,
-            options=list(_TABLE_PRESETS),
-            default='Essentials',
-            format_func=lambda preset: _TABLE_PRESET_LABELS.get(preset, preset),
-            help='Switch between focused column sets. Ranking and row selection remain unchanged.',
-        ) or 'Essentials'
         column_order = [column for column in _TABLE_PRESETS[table_preset] if column in display_df.columns]
         if len(display_df) < len(filtered_df):
             st.caption(
@@ -2459,24 +2480,26 @@ if is_jkse:
         incoming = _normalize_ticker(incoming)
         st.session_state[input_key] = incoming if incoming in ticker_options else None
 
-    select_stock = st.selectbox(
-        label='Selected stock',
-        options=ticker_options,
-        index=None,
-        key=input_key,
-        placeholder='Select a row above or search by ticker...',
-        help='Selecting a table row updates this field automatically.',
-    )
+    with stock_search_slot:
+        select_stock = st.selectbox(
+            label='Selected stock',
+            options=ticker_options,
+            index=None,
+            key=input_key,
+            placeholder='Search a stock, e.g. BBCA',
+            label_visibility='collapsed',
+        )
 else:
     if incoming is not None:
         st.session_state[input_key] = _normalize_ticker(incoming)
 
-    select_stock = st.text_input(
-        label='Selected stock',
-        key=input_key,
-        placeholder='Enter a ticker, for example AAPL or D05.SI',
-        help='Selecting a table row updates this field automatically.',
-    )
+    with stock_search_slot:
+        select_stock = st.text_input(
+            label='Selected stock',
+            key=input_key,
+            placeholder='Search a stock, e.g. AAPL or D05.SI',
+            label_visibility='collapsed',
+        )
 
 stock_name = _normalize_ticker(select_stock) if select_stock and select_stock.strip() else None
 if not stock_name:

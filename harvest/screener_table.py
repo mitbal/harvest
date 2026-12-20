@@ -131,6 +131,15 @@ _CSS = """
 .fill { height: 6px; border-radius: 3px; background: #073f2e; }
 .score span { min-width: 40px; color: #10251d; font-weight: 600; }
 
+/* The screener's rows are roomier, so its ten rows fill the screen: a bigger logo, and the
+   company name under the ticker. data_table (not selectable) keeps the compact rows. */
+.pdt.selectable .pdt-table tbody td { padding-top: 10px; padding-bottom: 10px; }
+.pdt.selectable .sym { gap: 12px; }
+.pdt.selectable .logo, .pdt.selectable .ini { width: 32px; height: 32px; }
+.pdt.selectable .ini { font-size: 11px; }
+.pdt.selectable .sym-text { flex-direction: column; align-items: flex-start; gap: 0; }
+.pdt.selectable .sym-name { line-height: 18px; max-width: 220px; }
+
 .pdt-empty { margin: 0; padding: 28px 20px; text-align: center; color: #5c6d66; font-size: 14px; }
 """
 
@@ -282,16 +291,17 @@ function render(state) {
 // The box is exactly as tall as the header plus the first N rows (and a sideways scrollbar,
 // if there is one), so no row is cut in half. Measured, with a fixed-size fallback for when
 // the table is not laid out yet (a hidden tab).
-const ROW_PX = 37, HEAD_PX = 35
+const ROW_PX = 37, ROOMY_ROW_PX = 59, HEAD_PX = 35
 function fit(state) {
   const {root, data} = state
   const n = data.visible_rows || 10
+  const rowPx = data.selectable === false ? ROW_PX : ROOMY_ROW_PX
   const scroll = root.querySelector('.pdt-scroll')
   const head = root.querySelector('thead')
   const trs = root.querySelectorAll('tbody tr')
   let height = head.offsetHeight
   for (let i = 0; i < Math.min(n, trs.length); i++) height += trs[i].offsetHeight
-  if (!head.offsetHeight) height = HEAD_PX + ROW_PX * n
+  if (!head.offsetHeight) height = HEAD_PX + rowPx * n
   const scrollbar = Math.max(0, scroll.offsetHeight - scroll.clientHeight)
   root.style.setProperty('--pdt-height', `${height + scrollbar}px`)
 }

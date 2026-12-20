@@ -171,6 +171,7 @@ PRESETS = {
     'Consistent': {'payer': True, 'years': 10},
     'Cheap': {'payer': True, 'pe': 10.0},
     'Syariah': {**DEFAULT_FILTERS, 'syariah': True},
+    'All stocks': {},
 }
 
 
