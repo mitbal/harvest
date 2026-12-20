@@ -81,10 +81,11 @@ DEFAULT_FILTERS = {
     "require_recent_growth": True,
     "require_both_discounts": True,
     "require_quality": True,
-    # Both lifted the 2016-2025 backtest (dividends included) from 7.5% to 16.1% a year,
-    # 10.4% without SMBR's 2016 run; 0 / False turns them off. See screen_rules.
+    # The margin cap lifted the 2016-2025 backtest (dividends included) from 7.5% to 8.3% a year.
+    # The 200-day rule is off: it cut today's list from 37 candidates to 9, and most of its
+    # backtest gain came from SMBR's 2016 run. 0 / False turns a rule off. See screen_rules.
     "max_margin_to_median": 1.5,
-    "require_uptrend": True,
+    "require_uptrend": False,
 }
 # The published screen (scan and backtest) analyzes more companies than the page's form.
 PUBLISHED_SCREEN = {**DEFAULT_FILTERS, "max_companies": 200}
@@ -864,7 +865,7 @@ def checklist(row: dict) -> pd.DataFrame:
             "Margin not at a peak", margin <= margin_cap * median,
             f"Net margin is {margin / median:.1f}x its 5Y median of {median:.1f}% (at most {margin_cap:g}x)",
         ))
-    if "Price vs 200D" in row:
+    if DEFAULT_FILTERS["require_uptrend"] and "Price vs 200D" in row:
         trend = row["Price vs 200D"]
         rows.append(_metric_check(
             "Price trend turned up", trend, trend >= 0,

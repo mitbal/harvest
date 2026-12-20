@@ -558,26 +558,29 @@ def test_price_trend_compares_the_close_with_its_200_day_average():
     assert np.isnan(pos.price_trend(prices.head(100))["Price vs 200D"])
 
 
-def test_margin_and_trend_rules_are_on_by_default_and_can_be_turned_off():
+def test_margin_rule_is_on_by_default_and_the_trend_rule_is_off():
     peak = _screen_frame(**{"Margin TTM": 30.0, "Margin Median": 10.0, "Price vs 200D": -8.0})
 
     screened = pos.apply_screen(peak, pos.DEFAULT_FILTERS)
-    assert screened["Failed Rules"].iloc[0] == "Margin > 1.5x its median, Below 200-day average"
-    off = {**pos.DEFAULT_FILTERS, "max_margin_to_median": 0.0, "require_uptrend": False}
+    assert screened["Failed Rules"].iloc[0] == "Margin > 1.5x its median"
+    off = {**pos.DEFAULT_FILTERS, "max_margin_to_median": 0.0}
     assert bool(pos.apply_screen(peak, off)["Passes All"].iloc[0])
-    steady = _screen_frame(**{"Margin TTM": 12.0, "Margin Median": 10.0, "Price vs 200D": 3.0})
-    assert bool(pos.apply_screen(steady, pos.DEFAULT_FILTERS)["Passes All"].iloc[0])
+    falling = _screen_frame(**{"Margin TTM": 12.0, "Margin Median": 10.0, "Price vs 200D": -8.0})
+    assert bool(pos.apply_screen(falling, pos.DEFAULT_FILTERS)["Passes All"].iloc[0])
+
+    trend_on = {**pos.DEFAULT_FILTERS, "require_uptrend": True}
+    assert pos.apply_screen(falling, trend_on)["Failed Rules"].iloc[0] == "Below 200-day average"
     # Without enough history for a 200-day average the trend rule fails.
-    assert not pos.apply_screen(_screen_frame(**{"Price vs 200D": np.nan}), pos.DEFAULT_FILTERS)["Passes All"].iloc[0]
+    assert not pos.apply_screen(_screen_frame(**{"Price vs 200D": np.nan}), trend_on)["Passes All"].iloc[0]
 
 
-def test_checklist_flags_a_peak_margin_and_a_falling_price():
+def test_checklist_flags_a_peak_margin_but_not_a_falling_price():
     row = pos.analyze_frames("TEST.JK", PROFILE, make_prices(), make_financials(), 5)
     status = pos.checklist({**row, "Margin TTM": 30.0, "Margin Median": 10.0, "Price vs 200D": -4.0}).set_index("Test")["Status"]
 
     assert status["Margin not at a peak"] == "Review"
-    assert status["Price trend turned up"] == "Review"
-    assert pos.checklist(row).set_index("Test").loc["Price trend turned up", "Status"] == "Pass"
+    # The 200-day rule is off by default, so the checklist doesn't show it.
+    assert "Price trend turned up" not in status.index
 
 
 def test_holding_return_adds_dividends_and_can_sell_at_a_target():
