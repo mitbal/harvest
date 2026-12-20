@@ -145,7 +145,7 @@ def unlock_button(key: str, primary: bool = False) -> None:
 STYLES = """
 <style>
 :root {
-  --hv-ink: #10231c; --hv-muted: #5c6d66; --hv-faint: #8a9a93; --hv-line: #dbe3df;
+  --hv-ink: #10251d; --hv-muted: #5c6d66; --hv-faint: #8a9a93; --hv-line: #dbe3df;
   --hv-card: #ffffff; --hv-soft: #f5f8f6; --hv-brand: #064e3b; --hv-teal: #0f766e;
   --hv-mint: #e3f1eb; --hv-up: #15803d; --hv-up-soft: #dcf2e3; --hv-down: #c2410c;
   --hv-down-soft: #fde8dc; --hv-amber: #b45309; --hv-amber-soft: #fdf0d5;
@@ -202,18 +202,14 @@ STYLES = """
 [data-testid="stHorizontalBlock"]:has(> [data-testid="stElementContainer"] > [data-testid="stMetric"]) {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .75rem; }
 [data-testid="stHorizontalBlock"]:has(> [data-testid="stElementContainer"] > [data-testid="stMetric"]) > * { width: auto; min-width: 0; }
+/* Flat white tiles like the screener's cards; main.py gives the labels their uppercase look */
 [data-testid="stMetric"] { background: var(--hv-card); border: 1px solid var(--hv-line); border-radius: 14px;
-  padding: .8rem 1rem .75rem; box-shadow: 0 1px 2px rgba(16,35,28,.04); position: relative; overflow: hidden; }
-[data-testid="stMetric"]::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
-  background: linear-gradient(#10b981, #0f766e); }
-[data-testid="stMetricLabel"] { color: var(--hv-muted); }
-[data-testid="stMetricValue"] { color: var(--hv-ink); font-weight: 700; }
+  padding: .8rem 1rem .75rem; position: relative; overflow: hidden; }
+[data-testid="stMetricValue"] { color: var(--hv-ink); font-weight: 800; }
 
 /* Cards */
 [class*="st-key-hv-card"] { background: var(--hv-card); border-radius: 16px !important;
-  border: 1px solid var(--hv-line) !important; box-shadow: 0 1px 2px rgba(16,35,28,.05), 0 8px 24px -12px rgba(16,35,28,.14);
-  padding: 1.1rem 1.15rem 1rem !important; gap: .7rem; transition: box-shadow .2s, transform .2s; }
-[class*="st-key-hv-card"]:hover { box-shadow: 0 1px 2px rgba(16,35,28,.05), 0 14px 32px -14px rgba(16,35,28,.25); }
+  border: 1px solid var(--hv-line) !important; padding: 1.1rem 1.15rem 1rem !important; gap: .7rem; }
 [class*="st-key-hv-card-urgent"] { border-color: #f5c08a !important; }
 .hv-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .8rem; }
 .hv-ticker { display: flex; align-items: flex-start; gap: .7rem; min-width: 0; }
@@ -309,8 +305,8 @@ STYLES = """
 [class*="st-key-hv-locked"] > .stElementContainer:first-child { flex: 1 1 16rem; min-width: 0; }
 .hv-locked { display: flex; align-items: center; gap: .5rem; font-size: .88rem; color: var(--hv-muted); }
 .hv-locked .icon { color: var(--hv-teal); font-size: 1.1rem; }
-[class*="st-key-hv-paywall"] { border-radius: 18px; padding: 1.4rem 1.5rem !important; gap: 1rem;
-  background: var(--hv-card); border: 1px solid var(--hv-line); box-shadow: 0 1px 2px rgba(16,35,28,.04); }
+[class*="st-key-hv-paywall"] { border-radius: 16px; padding: 1.4rem 1.5rem !important; gap: 1rem;
+  background: var(--hv-card); border: 1px solid var(--hv-line); }
 [role="dialog"] [class*="st-key-hv-paywall"] { border: 0; box-shadow: none; padding: 0 !important; }
 .hv-paywall .head { display: flex; gap: 1rem; align-items: center; padding: 1.1rem 1.2rem; border-radius: 14px; color: #ecfdf5;
   background: radial-gradient(100% 160% at 0% 0%, rgba(52,211,153,.25), transparent 60%),

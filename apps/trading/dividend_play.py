@@ -20,6 +20,7 @@ import harvest.prices as hprices
 import harvest.swing as sw
 import harvest.trading_store as store
 import harvest.trading_ui as ui
+from harvest.screener_table import table as styled_table
 from harvest import chart_style as cs
 from harvest.dividend_play import (
     BASELINE_SETUP,
@@ -423,7 +424,7 @@ def render_backtest(stock: str, prices: pd.DataFrame, divs: pd.DataFrame, params
                 st.caption('Bars are each trade\'s net return, oldest first; the line compounds them into the '
                            'cumulative gain on the right axis. Scroll to zoom, double-click to reset.')
                 log = trades.sort_values('ex_date', ascending=False).copy()
-                st.dataframe(
+                styled_table(
                     log,
                     column_config={
                         'ex_date': st.column_config.DateColumn('Ex-date'),
@@ -442,6 +443,7 @@ def render_backtest(stock: str, prices: pd.DataFrame, divs: pd.DataFrame, params
                         'max_drawdown': st.column_config.NumberColumn('Max Drawdown', format='%+.1f%%'),
                     },
                     hide_index=True, width='stretch',
+                    key=f'dp_trades_{stock}',
                 )
                 st.download_button(
                     'Download Trade Log CSV',
@@ -737,7 +739,7 @@ def announced_dialog(row: pd.Series, trades: pd.DataFrame | None) -> None:
     st.altair_chart(chart.properties(height=260), width='stretch', theme=None)
     # Bought on the cum date itself, there is no run-up to sell into.
     shown = trades.dropna(axis=1, how='all')
-    st.dataframe(
+    styled_table(
         shown,
         column_config={
             'ex_date': st.column_config.DateColumn('Ex-date'),
@@ -751,6 +753,7 @@ def announced_dialog(row: pd.Series, trades: pd.DataFrame | None) -> None:
             'ex_drop': st.column_config.NumberColumn('Ex-date Drop', format='%+.1f%%'),
         },
         hide_index=True, width='stretch',
+        key='dp_announced_trades',
     )
 
 
@@ -796,7 +799,7 @@ def render_announced(access: bool) -> None:
         'Avg return': st.column_config.NumberColumn(format='%+.1f%%', help='Best exit, per trade, after costs and tax'),
     }
     styled = display.style.map(lambda value: VERDICT_TONES.get(value, ''), subset=['Verdict']) if access else display
-    event = st.dataframe(
+    event = styled_table(
         styled, hide_index=True, width='stretch', column_config=config, key='announced_table',
         # The callback fires only when the selection changes, so the dialog opens once per pick
         # rather than on every rerun while the row stays selected.
@@ -863,7 +866,7 @@ def render_coming_up(waiting: pd.DataFrame, soon: pd.DataFrame, access: bool) ->
         'Historical run-up': history(soon, 'avg_return'),
         'Won': history(soon, 'win_rate'),
     })
-    st.dataframe(
+    styled_table(
         pd.concat([in_window, opening], ignore_index=True), hide_index=True, width='stretch',
         column_config={
             'Status': st.column_config.TextColumn(
@@ -875,6 +878,7 @@ def render_coming_up(waiting: pd.DataFrame, soon: pd.DataFrame, access: bool) ->
                 format='%+.1f%%', help='Average return of this setup on the stock since 2015, after costs'),
             'Won': st.column_config.NumberColumn(format='%.0f%%', help='Share of those trades that made money'),
         },
+        key='dp_coming_up',
     )
     if not soon.empty:
         render_alert_picker(soon['symbol'].tolist())
@@ -1056,7 +1060,7 @@ else:
                     'mktCap', 'Avg Value Traded', 'Dividend Rank',
                 ] if column in final_df.columns
             ]
-            st.dataframe(
+            styled_table(
                 final_df[display_columns],
                 column_config={
                     "stock": st.column_config.TextColumn("Symbol"),
@@ -1073,6 +1077,7 @@ else:
                 },
                 hide_index=True,
                 width='stretch',
+                key='dp_lab_shortlist',
             )
             st.caption(f"{len(final_df)} of {eligible_count} eligible dividend payers shown.")
 
@@ -1304,7 +1309,7 @@ else:
                 metric_cols[3].metric("Positive Stocks", f"{recommended['Positive Stocks %']:.1f}%")
                 metric_cols[4].metric("Avg Days Held", f"{recommended['Avg Days']:.0f}")
                 st.caption(f"Stock-specific setups available for {len(stock_setup_map)} tickers.")
-                st.dataframe(
+                styled_table(
                     qualified_df.head(10), column_config=col_cfg,
                     column_order=[
                         'Setup Score', 'Setup', 'Validation Avg Trade', 'Return / Month',
@@ -1313,6 +1318,7 @@ else:
                         'Generalization Gap',
                     ],
                     hide_index=True, width='stretch',
+                    key='dp_lab_top_setups',
                 )
         else:
             with tab_setup:
@@ -1345,14 +1351,15 @@ else:
                     'Symbol', 'Validation Avg Trade', 'Validation Win Rate', 'Validation Trades',
                     'Train Avg Trade', 'Train Trades', 'Avg Trade', 'Win Rate', 'Trades', 'Avg Days', 'Avg Drawdown',
                 ]
-            st.dataframe(
+            styled_table(
                 stock_breakdown_df, column_config=col_cfg, column_order=stock_breakdown_order,
                 hide_index=True, width='stretch',
+                key='dp_lab_stock_breakdown',
             )
 
         with tab_all:
             st.caption(f"To be recommended, a setup needs {gate_description}.")
-            st.dataframe(
+            styled_table(
                 setup_df, column_config=col_cfg,
                 column_order=[
                     'Passes Gates', 'Setup Score', 'Setup', 'Validation Avg Trade', 'Return / Month',
@@ -1361,6 +1368,7 @@ else:
                     'Train Avg Trade', 'Train Trades', 'Generalization Gap',
                 ],
                 hide_index=True, width='stretch',
+                key='dp_lab_all_setups',
             )
 
         st.download_button(
@@ -1641,16 +1649,16 @@ else:
         if not buy_df.empty:
             st.success(f"{len(buy_df)} stock(s) are in their entry window with the entry rule met.")
         scan_tabs = st.tabs(["Actionable Now", "Opening Soon", "All Stocks"])
-        for tab, frame, empty_text in zip(
+        for scan_i, (tab, frame, empty_text) in enumerate(zip(
             scan_tabs,
             [actionable_df, soon_df, scan_df],
             ["No stock is inside its entry window today.", "No entry window opens soon.", "No stocks tracked."],
-        ):
+        )):
             with tab:
                 if frame.empty:
                     st.info(empty_text)
                 else:
-                    st.dataframe(
+                    styled_table(
                         frame, column_config=scanner_cfg, hide_index=True, width='stretch',
                         column_order=[
                             'Symbol', 'Signal', 'Expected Ex-date', 'Window Opens', 'Window Closes', 'Vs MA',
@@ -1658,6 +1666,7 @@ else:
                             'Avg Days', 'Return / Month', 'CAGR', 'Expected Trade', 'Validated',
                             'Parameter Source', 'Current Price', 'Days to Window', 'Setup', 'History Through',
                         ],
+                        key=f'dp_scan_{scan_i}',
                     )
         st.caption(
             '**Buy Zone** - inside the entry window with the entry rule met. **In Window** - buying is allowed, '

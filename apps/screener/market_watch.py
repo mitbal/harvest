@@ -19,6 +19,7 @@ import harvest.data as hd
 import harvest.prices as hprices
 from harvest import chart_style as cs
 from harvest import page_ui as ui
+from harvest.screener_table import table
 from harvest.utils import setup_logging
 from harvest.viewport import remaining_viewport_height
 
@@ -1496,13 +1497,15 @@ def _render_macro_treemap(kind, cfg, rets, period, group_secs, fx_note):
         st.caption(f'Rates are IDR per one unit of the foreign currency. {fx_note}')
 
     with st.expander(f'{cfg["noun"]} returns table', expanded=False):
-        table = rets.assign(
+        returns_table = rets.assign(
             flag=[cfg['flags'].get(name, '') for name in rets.index],
             region=[cfg['regions'][name][0] for name in rets.index],
             as_of=rets['as_of'].dt.date,
         ).sort_values('return_pct', ascending=False).reset_index(names='name')
-        st.dataframe(
-            table[['flag', 'name', 'region', 'as_of', 'close', 'return_1d_pct', 'return_pct']],
+        table(
+            returns_table[['flag', 'name', 'region', 'as_of', 'close', 'return_1d_pct', 'return_pct']],
+            key=f'mw_macro_table_{cfg["noun"]}',
+            bare=True,
             column_config={
                 'flag': st.column_config.TextColumn('', width='small'),
                 'name': st.column_config.TextColumn(cfg['noun']),
@@ -2219,19 +2222,20 @@ else:
         }
 
         col_g, col_l = st.columns(2)
-        for col, frame, title, empty in (
+        for side, (col, frame, title, empty) in enumerate((
             (col_g, top_gainers, ':green[:material/trending_up:] **Top gainers**',
              'No stock rose on this date.'),
             (col_l, top_losers, ':red[:material/trending_down:] **Top losers**',
              'No stock fell on this date.'),
-        ):
+        )):
             with col:
                 st.markdown(f'{title} :gray[({len(frame)})]')
                 if frame.empty:
                     st.caption(empty)
                 else:
-                    st.dataframe(
+                    table(
                         _movers_frame(frame),
+                        key=f'mw_movers_{side}',
                         column_config=cfig_g,
                         hide_index=True,
                         height=388,

@@ -4,6 +4,7 @@ The page runs for real against an in-memory trading store, synthetic prices
 and a synthetic dividend history; nothing touches the network.
 """
 import html
+import json
 import pickle
 import re
 import types
@@ -19,6 +20,7 @@ import harvest.data as hd
 import harvest.premium as premium
 import harvest.prices as hprices
 import harvest.trading_store as store
+from harvest.screener_table import payload_frame
 from tests.fake_supabase import FakeSupabase
 
 
@@ -169,9 +171,15 @@ def _metric(app, label):
     return next(m.value for m in app.metric if m.label == label)
 
 
+def _tables(app):
+    """Every table on the page (harvest.screener_table components) as DataFrames, in page order."""
+    payloads = (json.loads(element.proto.json) for element in app.get("bidi_component"))
+    return [payload_frame(data) for data in payloads if isinstance(data, dict) and "rows" in data]
+
+
 def _dataframe(app, column):
     """The first table on the page with ``column``, or None."""
-    return next((df.value for df in app.dataframe if column in df.value.columns), None)
+    return next((df for df in _tables(app) if column in df.columns), None)
 
 
 def _evidence_buttons(app):

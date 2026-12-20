@@ -15,6 +15,7 @@ from harvest import page_ui as ui
 from harvest import share
 from harvest.calendar_data import add_yield, decode_frame, market_holidays, project_to_next_year, syariah_symbols
 from harvest.calendar_grid import format_dividend
+from harvest.screener_table import table
 from harvest.utils import setup_logging
 
 
@@ -314,10 +315,11 @@ def highest_yield_caption(stats_df):
 
 
 def payout_frequency_table(df):
-    st.dataframe(
+    table(
         payout_frequency(df),
+        key='cal_frequency_table',
         hide_index=True,
-        width='stretch',
+        bare=True,
         column_config={
             'frequency': st.column_config.TextColumn('Frequency'),
             'count': st.column_config.NumberColumn('Companies', format='%d'),
@@ -495,26 +497,27 @@ if view_control == 'Full Year':
 
     st.subheader('Dividend statistics')
 
-    c1, c2, c3 = st.columns(3)
-    c1.metric('Dividends', len(df), border=True)
-    c2.metric('Average yield', f"{df['yield'].mean():.2f}%", border=True)
-    c3.metric('Median yield', f"{df['yield'].median():.2f}%", border=True)
+    ui.kpi_row([
+        ui.kpi('Dividends', f'{len(df):,}'),
+        ui.kpi('Average yield', f"{df['yield'].mean():.2f}%"),
+        ui.kpi('Median yield', f"{df['yield'].median():.2f}%"),
+    ], columns=3)
 
     st.caption(highest_yield_caption(df))
 
     charts = st.columns(2, gap='medium')
-    with charts[0]:
-        st.markdown('**Dividends and average yield per month**')
+    with charts[0], ui.card('cal-year-months'):
+        card_heading('Dividends and average yield per month')
         combo = yield_combo_chart(yield_summary(df, 'month'), 'month_name:N', 'Month', sort=list(calendar.month_abbr[1:]))
         st.altair_chart(combo, width='stretch', theme=None)
-    with charts[1]:
-        st.markdown('**Yield distribution**')
+    with charts[1], ui.card('cal-year-yields'):
+        card_heading('Yield distribution', note='Dashed line: average yield')
         st.altair_chart(yield_histogram(df), width='stretch', theme=None)
-        st.caption(':orange[Dashed line]: average yield.')
 
     # Frequency covers the whole year
-    st.subheader('Payout frequency per year')
-    payout_frequency_table(df)
+    with ui.card('cal-year-frequency'):
+        card_heading('Payout frequency per year')
+        payout_frequency_table(df)
 
 elif view_control == 'Month Tables':
     # Month tables in the same 4x3 order as the calendar, each ranked by yield
@@ -522,14 +525,15 @@ elif view_control == 'Month Tables':
     for first_month in (1, 5, 9):
         row = st.columns(4)
         for col, month in zip(row, range(first_month, first_month + 4)):
-            with col:
-                st.markdown(f'**{calendar.month_name[month]}**')
+            with col, ui.card(f'cal-table-{month}', gap='xsmall'):
+                card_heading(calendar.month_name[month])
                 month_table = prep_div_table(df, month, market=market)
                 if month_table.empty:
                     st.caption('No ex-dividend dates.')
                 else:
                     # Five rows per table, so the twelve months stay scannable; the rest scrolls inside the table
-                    st.dataframe(month_table, hide_index=True, width='stretch', height=213, column_config=column_config)
+                    table(month_table, key=f'cal_month_table_{month}', hide_index=True, visible_rows=5, bare=True,
+                          column_config=column_config)
     st.caption(projection_note)
 
 else:
@@ -567,7 +571,7 @@ else:
                 card_heading(f'Ex-dates in {select_month}', note='Ranked by yield')
                 month_table = prep_div_table(df, month_index, market=market)
                 # Default height shows ten rows; the rest of the month scrolls inside the table
-                st.dataframe(month_table, hide_index=True, width='stretch', column_config=column_config)
+                table(month_table, key='cal_month_table', hide_index=True, bare=True, column_config=column_config)
                 if len(month_table) > 10:
                     st.caption(f'{len(month_table)} dividends this month, ranked by yield. Scroll the table to see them all.')
 

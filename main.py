@@ -279,7 +279,14 @@ st.html("""
         [class*="st-key-score-card-"] { padding: 14px; }
     }
 
-    /* Number tiles everywhere: small uppercase labels like the table headers, heavy values */
+    /* Number tiles everywhere: outlined white tiles (pages scope their own variants, e.g. the
+       screener's research card), small uppercase labels like the table headers, heavy values */
+    [data-testid="stMetric"] {
+        background-color: #FFFFFF;
+        border: 1px solid #DBE3DF;
+        border-radius: 14px;
+        padding: 12px 16px;
+    }
     [data-testid="stMetricLabel"] p {
         font-size: 11.5px !important;
         font-weight: 800 !important;
@@ -293,6 +300,26 @@ st.html("""
         color: #10251D;
     }
     [data-testid="stMetricDelta"] { font-weight: 700; }
+
+    /* Every page's cards look like the screener's: white, a thin border, 16px corners.
+       page_ui.card() keys them pdx-card-*; pages that do not call page_ui.inject_styles() get it here. */
+    [class*="st-key-pdx-card-"] {
+        background-color: #FFFFFF;
+        border: 1px solid #DBE3DF;
+        border-radius: 16px;
+        padding: 18px 20px;
+        min-width: 0;
+    }
+    @media (max-width: 640px) { [class*="st-key-pdx-card-"] { padding: 14px; } }
+
+    /* Expanders are white cards too, so the tables and charts inside them sit on white */
+    [data-testid="stExpander"] details {
+        background-color: #FFFFFF;
+        border-color: #DBE3DF !important;
+        border-radius: 16px !important;
+    }
+    [data-testid="stExpander"] summary { border-radius: 16px; }
+    [data-testid="stExpander"] summary p { font-weight: 700; color: #10251D; }
 
     /* Links that open a new tab get an arrow */
     [data-testid="stSidebarNavLink"][target="_blank"]::after {

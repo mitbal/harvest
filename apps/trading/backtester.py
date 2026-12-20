@@ -10,6 +10,7 @@ import harvest.plot as hp
 import harvest.position as pos
 import harvest.trading_store as store
 import harvest.trading_ui as ui
+from harvest.screener_table import table as styled_table
 from harvest import chart_style as cs
 from harvest.premium import current_email, get_connection, has_access, require_premium
 
@@ -312,7 +313,7 @@ def render_detail(symbol: str, profile_row: pd.Series, history_years: int, score
 
     with checklist_tab:
         checks = pos.checklist(detail_row)
-        st.dataframe(checks[["Status", "Test", "Evidence"]], hide_index=True, width="stretch")
+        styled_table(checks[["Status", "Test", "Evidence"]], hide_index=True, width="stretch", key=f'vp_checklist_{symbol}')
         st.warning(
             "This screen identifies candidates, not intrinsic value. Review one-off earnings, cyclicality, "
             "governance, and the latest filing before making an investment decision."
@@ -494,7 +495,7 @@ def render_backtest(record: dict) -> None:
         "JKSE": years["benchmark"],
         "Picks": years["holdings"].map(lambda h: [ui.short(s) for s in h] if h else ["cash"]),
     })
-    st.dataframe(
+    styled_table(
         table, hide_index=True, width="stretch",
         column_config={
             "Picks": st.column_config.ListColumn("Picks"),
@@ -502,6 +503,7 @@ def render_backtest(record: dict) -> None:
             "All screened": st.column_config.NumberColumn("All screened", format="%+.1f%%"),
             "JKSE": st.column_config.NumberColumn("JKSE", format="%+.1f%%"),
         },
+        key='vp_backtest_years',
     )
     open_year = "" if years["complete"].iloc[-1] else " The last row is the current year, still open."
     costs = record.get("costs_pct", pos.BACKTEST_ROUND_TRIP_COST)
@@ -579,7 +581,7 @@ def render_today(access: bool) -> None:
             & (table["ROE"].fillna(0) >= min_roe)
         ]
         st.caption(f"{len(shown)} of {len(table)} candidates. Select a row for its card.")
-        selection = st.dataframe(
+        selection = styled_table(
             shown, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row",
             key="candidate_table",
             column_config={
@@ -862,7 +864,7 @@ display_columns = [
     "Cash Conversion",
     "Market Cap",
 ]
-st.dataframe(
+styled_table(
     table[display_columns].assign(
         **{"Passes All": np.where(table["Passes All"], "✅", "❌" if show_all else "")},
         **({"Failed Rules": table["Failed Rules"].map(lambda text: text.split(", ") if text else [])}
@@ -901,6 +903,7 @@ st.dataframe(
     hide_index=False,
     width="stretch",
     height=min(720, 38 * len(table) + 38),
+    key='vp_lab_table',
 )
 
 st.download_button(

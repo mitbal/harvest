@@ -17,6 +17,7 @@ import harvest.data as hd
 import harvest.plot as hp
 from harvest import chart_style as cs
 from harvest import page_ui as ui
+from harvest.screener_table import table
 from harvest.utils import setup_logging
 
 
@@ -874,8 +875,9 @@ else:
                 else:
                     _sector_table = _sector_table.sort_values('avg_rel_price', ascending=True).reset_index(drop=True)
                     _sector_table.insert(0, 'rank', range(1, len(_sector_table) + 1))
-                    st.dataframe(
+                    table(
                         _sector_table,
+                        key='timing_sector_table', bare=True,
                         hide_index=True,
                         width='stretch',
                         column_config={
@@ -1495,8 +1497,9 @@ else:
                     if _merged_raw.empty:
                         st.info('No per-event data available.')
                     else:
-                        st.dataframe(
+                        table(
                             _merged_raw,
+                            key='timing_events_table', bare=True,
                             hide_index=True,
                             width='stretch',
                             column_config={
@@ -1544,8 +1547,9 @@ else:
                         'resolved events (recovered or trapped), not pending ones. Median recovery uses Kaplan-Meier '
                         'estimates so unrecovered events remain censored.'
                     )
-                    st.dataframe(
+                    table(
                         _stock_statistics,
+                        key='timing_stock_table', bare=True,
                         hide_index=True,
                         width='stretch',
                         column_config={
@@ -1613,7 +1617,7 @@ else:
 
 # Dividend Play covers IDX stocks only, so the pointer shows for the Indonesian market.
 if exch == 'jkse':
-    with st.container(border=True):
+    with ui.card('timing-dividend-play'):
         st.markdown('**Have an ex-date coming up?**')
         st.markdown(
             'This page shows how prices behaved around past ex-dates across the market. '

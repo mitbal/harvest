@@ -11,6 +11,7 @@ import harvest.simulator as hs
 from harvest import analytics
 from harvest import chart_style as cs
 from harvest import page_ui as ui
+from harvest.screener_table import table
 from harvest.universe import read_redis_frame
 from harvest.utils import setup_logging
 
@@ -297,8 +298,10 @@ def render_fixed():
                     icon=':material/download:',
                     width='content',
                 )
-            st.dataframe(
+            table(
                 year_by_year_table(return_df, initial_value),
+                key='sim1_year_table',
+                bare=True,
                 column_config={
                     'year': st.column_config.TextColumn('Year'),
                     'start_value': st.column_config.NumberColumn('Start value', format='IDR %,d'),
@@ -470,13 +473,13 @@ def table_card(key, df, column_config, csv_bytes, file_name):
                 icon=':material/download:',
                 width='content',
             )
-        st.dataframe(df, column_config=column_config, hide_index=True, width='stretch')
+        table(df, key=f'{key}-years', column_config=column_config, hide_index=True, bare=True)
 
 
 def log_card(key, title, transactions):
     with ui.card(key):
         with st.expander(title, expanded=False):
-            st.dataframe(transactions, hide_index=True, width='stretch')
+            table(transactions, key=f'{key}-log', hide_index=True, bare=True)
 
 
 def render_stock():

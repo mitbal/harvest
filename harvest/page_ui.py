@@ -100,7 +100,10 @@ STYLES = f"""
   background: #fff; border: 1px solid var(--pdx-line); border-radius: 14px; padding: 13px 16px;
   display: flex; flex-direction: column; gap: 2px; min-width: 0;
 }}
-.pdx-kpi .pdx-kpi-label {{ font-size: 12px; font-weight: 700; color: var(--pdx-muted); }}
+/* Uppercase labels like the screener's table headers and st.metric tiles */
+.pdx-kpi .pdx-kpi-label {{
+  font-size: 11.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--pdx-muted);
+}}
 .pdx-kpi .pdx-kpi-value {{
   font-size: 20px; font-weight: 800; letter-spacing: -.02em; line-height: 1.2; color: var(--pdx-ink);
   overflow-wrap: break-word;

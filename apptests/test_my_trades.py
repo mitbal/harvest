@@ -11,7 +11,7 @@ import harvest.trading_store as store
 from tests.fake_supabase import FakeSupabase
 
 # Shared fixtures; pytest finds them by name in this module.
-from apptests.test_dividend_play_views import client, run_page, _texts  # noqa: F401,F811
+from apptests.test_dividend_play_views import client, run_page, _tables, _texts  # noqa: F401,F811
 
 
 REPO = Path(__file__).resolve().parents[1]
@@ -104,7 +104,7 @@ def test_my_trades_lists_only_the_users_positions(trades):
     assert "BBRI Dividend Play · bought" in text and "Bought at Rp 1,000 per share Size 5 lots" in text
     assert "sessions left, sell by" in text
     assert "ASII" not in text
-    closed = app.dataframe[-1].value  # after Coming up
+    closed = _tables(app)[-1]  # after Coming up
     assert closed["Stock"].tolist() == ["TLKM"]
     expected = (1100 * (1 - 0.0025) / (1000 * 1.0015) - 1) * 100
     assert closed["Return"].iloc[0] == pytest.approx(expected)

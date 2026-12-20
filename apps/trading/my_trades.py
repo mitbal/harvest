@@ -16,6 +16,7 @@ import streamlit as st
 import harvest.position as pos
 import harvest.trading_store as store
 import harvest.trading_ui as ui
+from harvest.screener_table import table as styled_table
 from harvest.premium import current_email, get_connection, has_access, require_premium
 
 
@@ -393,7 +394,7 @@ def render_journal(settings: dict, positions: pd.DataFrame) -> None:
             'Return': closed['return_pct'],
             'Result': closed['profit'],
         })
-        st.dataframe(
+        styled_table(
             table, hide_index=True, width='stretch',
             column_config={
                 'Bought': st.column_config.DateColumn(format='D MMM YYYY'),
@@ -403,6 +404,7 @@ def render_journal(settings: dict, positions: pd.DataFrame) -> None:
                 'Return': st.column_config.NumberColumn(format='%+.2f%%', help='After your fees, including dividends'),
                 'Result': st.column_config.NumberColumn('Result (Rp)', format='%,.0f'),
             },
+            key='mt_closed',
         )
 
     # ── Settings ───────────────────────────────────────────────────────────────── #
@@ -450,7 +452,7 @@ def _bot_username() -> str | None:
 
 def render_telegram(settings: dict) -> None:
     bot = _bot_username()
-    with st.container(border=True):
+    with ui.card('telegram'):
         ui.render(f'<div class="hv-section" style="margin:0">{ui.icon("send")}<h3 style="font-size:1.05rem">'
                   'Telegram alerts</h3></div>')
         if settings.get('telegram_chat_id'):

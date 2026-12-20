@@ -18,6 +18,7 @@ import harvest.prices as hprices
 import harvest.swing as sw
 import harvest.trading_store as store
 import harvest.trading_ui as ui
+from harvest.screener_table import table as styled_table
 from harvest import chart_style as cs
 from harvest.premium import current_email, get_connection, has_access, require_premium
 from harvest.universe import load_universe
@@ -298,7 +299,7 @@ def render_swing_backtest(
         )
     with log_tab:
         log = trades[['entry_date', 'entry_price', 'exit_date', 'exit_price', 'exit_reason', 'sessions', 'return_pct']]
-        st.dataframe(
+        styled_table(
             log.sort_values('entry_date', ascending=False), hide_index=True, width='stretch',
             column_config={
                 'entry_date': st.column_config.DateColumn('Bought'),
@@ -309,6 +310,7 @@ def render_swing_backtest(
                 'sessions': st.column_config.NumberColumn('Sessions'),
                 'return_pct': st.column_config.NumberColumn('Return', format='%+.2f%%', help='After costs'),
             },
+            key=f'sw_trades_{stock}',
         )
 
 
@@ -324,7 +326,7 @@ def render_walk_forward(trades: pd.DataFrame, combos: list[tuple], split, end) -
         return
     forward = sw.walk_forward(trades, split, end)
     record = forward['record']
-    with st.container(border=True):
+    with ui.card('walk-forward'):
         st.markdown('**Walk-forward check**')
         st.caption(
             'Every six months from the holdout start, pick the setup with the best record on the previous three '
@@ -345,9 +347,10 @@ def render_walk_forward(trades: pd.DataFrame, combos: list[tuple], split, end) -
                 st.warning('Does not pass the publishing gates.')
         folds = pd.DataFrame(forward['folds'])
         folds['setup'] = folds['combo'].map(lambda c: _combo_label(combos[int(c)]) if pd.notna(c) else 'None qualified')
-        st.dataframe(
+        styled_table(
             folds[['start', 'end', 'setup', 'trades', 'avg_trade']], hide_index=True, width='stretch',
             column_config={'avg_trade': st.column_config.NumberColumn('Average trade', format='%+.2f%%')},
+            key='sw_walk_forward', bare=True,
         )
 
 
@@ -651,7 +654,7 @@ def render_search_families(search: dict | None) -> None:
             'Current setup': family.get('final_setup') or '',
         } for family in families])
         table = table.sort_values(['Published', 't-stat'], ascending=False, na_position='last')
-        st.dataframe(
+        styled_table(
             table, hide_index=True, width='stretch',
             column_config={
                 'Won': st.column_config.NumberColumn('Won', format='%.0f%%'),
@@ -659,6 +662,7 @@ def render_search_families(search: dict | None) -> None:
                 'Profit factor': st.column_config.NumberColumn('Profit factor', format='%.2f'),
                 't-stat': st.column_config.NumberColumn('t-stat', format='%.2f'),
             },
+            key='sw_search_families',
         )
 
 
@@ -822,7 +826,7 @@ else:
                 float(min_mcap_trill), float(min_value_traded_bn), float(min_volatility), int(max_stocks),
                 int(volatility_lookback), bool(include_blue_chips), bool(exclude_gorengan),
             )
-            st.dataframe(
+            styled_table(
                 final_df[[c for c in ('stock', 'companyName', 'Daily Volatility', 'Avg Value Traded', 'Volatility Score')
                           if c in final_df.columns]],
                 column_config={
@@ -833,7 +837,7 @@ else:
                     "Volatility Score": st.column_config.ProgressColumn("Volatility Score", format="%.1f", min_value=0, max_value=100),
                 },
                 hide_index=True,
-                width='stretch'
+                width='stretch', key='sw_lab_shortlist'
             )
         except Exception as e:
             st.warning(f"Could not load the stock universe: {e}")
@@ -1246,7 +1250,7 @@ else:
                 metric_cols[3].metric("Positive Stocks", f"{recommended['Positive Stocks %']:.1f}%")
                 metric_cols[4].metric("Validation Trades", f"{int(recommended['Validation Trades']):,}")
                 st.caption(f"Stock-specific parameters available for {len(stock_strategy_map)} tickers.")
-                st.dataframe(
+                styled_table(
                     qualified_df.head(10), column_config=col_cfg,
                     column_order=[
                         'Strategy Score', 'Strategy', 'Parameters',
@@ -1259,6 +1263,7 @@ else:
                         'Generalization Gap',
                     ],
                     hide_index=True, width='stretch',
+                    key='sw_lab_top',
                 )
 
             with tab_stocks:
@@ -1296,11 +1301,12 @@ else:
                         'Validation Return', 'Validation Drawdown', 'Validation Trades',
                         'Avg Trade', 'Win Rate', '# Trades',
                     ]
-                st.dataframe(
+                styled_table(
                     stock_breakdown_df,
                     column_config=col_cfg,
                     column_order=stock_breakdown_order,
                     hide_index=True, width='stretch',
+                    key='sw_lab_stock_breakdown',
                 )
 
         else:
@@ -1309,7 +1315,7 @@ else:
 
         with tab_all:
             st.caption(f"To be recommended, a strategy needs {gate_description}.")
-            st.dataframe(
+            styled_table(
                 strategy_df, column_config=col_cfg,
                 column_order=[
                     'Passes Gates', 'Strategy Score', 'Strategy', 'Parameters',
@@ -1322,6 +1328,7 @@ else:
                     'Train Avg Trade', 'Train Trades', 'Generalization Gap',
                 ],
                 hide_index=True, width='stretch',
+                key='sw_lab_all',
             )
 
         st.download_button(
@@ -1712,12 +1719,12 @@ else:
             }
             if not validated_confirmed_df.empty:
                 st.markdown("#### Validated Setups Confirmed at Latest Close")
-                st.dataframe(validated_confirmed_df, column_config=scanner_cfg, hide_index=True, width='stretch')
+                styled_table(validated_confirmed_df, column_config=scanner_cfg, hide_index=True, width='stretch', key='sw_scan_validated')
             if not research_confirmed_df.empty:
                 with st.expander(f"Unvalidated baseline setups ({len(research_confirmed_df)}) — research only"):
-                    st.dataframe(research_confirmed_df, column_config=scanner_cfg, hide_index=True, width='stretch')
+                    styled_table(research_confirmed_df, column_config=scanner_cfg, hide_index=True, width='stretch', key='sw_scan_research')
             if not watch_df.empty:
                 st.markdown("#### Approaching Setup")
-                st.dataframe(watch_df, column_config=scanner_cfg, hide_index=True, width='stretch')
+                styled_table(watch_df, column_config=scanner_cfg, hide_index=True, width='stretch', key='sw_scan_watch')
             with st.expander(f"Neutral stocks ({len(neutral_df)})"):
-                st.dataframe(neutral_df, column_config=scanner_cfg, hide_index=True, width='stretch')
+                styled_table(neutral_df, column_config=scanner_cfg, hide_index=True, width='stretch', key='sw_scan_neutral')

@@ -19,6 +19,7 @@ import harvest.portfolio as hpf
 from harvest import analytics
 from harvest import chart_style as cs
 from harvest import page_ui as ui
+from harvest.screener_table import table
 from harvest.utils import setup_logging
 
 # Must be the very first Streamlit command
@@ -59,8 +60,9 @@ def render_dividend_timeline(div_lists: list[pd.DataFrame], view_type: str) -> N
     elif view_type == 'Monthly bar':
         bar_cols = st.columns([1, 2])
         with bar_cols[0]:
-            st.dataframe(
+            table(
                 month_div[['month_name', 'total_dividend']],
+                key='porto_month_table',
                 column_config={
                     'month_name': 'Month',
                     'total_dividend': st.column_config.NumberColumn(
@@ -657,7 +659,7 @@ with summary_cols[4]:
 
 
 # --- Holdings ---
-with st.container(border=True, gap='xsmall'):
+with ui.card('porto-holdings', gap='xsmall'):
 
     # Lazy tabs: only compute the treemap layout while its tab is open
     tabs = st.tabs(
@@ -668,7 +670,7 @@ with st.container(border=True, gap='xsmall'):
 
     with tabs[0]:
         with st.container(horizontal=True, horizontal_alignment='distribute', gap='small'):
-            st.caption(':material/touch_app: Select a row to see that holding\'s dividend history and 5-year outlook.', width='content')
+            st.caption(':material/touch_app: Click a row to see that holding\'s dividend history and 5-year outlook.', width='content')
             st.caption(f':material/update: {hpf.market_data_caption(df)}', width='content')
 
         cfig = {
@@ -701,8 +703,9 @@ with st.container(border=True, gap='xsmall'):
             ),
         }
 
-        main_event = st.dataframe(
+        main_event = table(
             df_display,
+            bare=True,
             on_select='rerun',
             selection_mode='single-row',
             column_config=cfig,
@@ -794,8 +797,9 @@ if main_event.selection.get('rows'):
                 else:
                     div_hist_cols = st.columns([2, 5])
                     with div_hist_cols[0]:
-                        st.dataframe(
+                        table(
                             div_df[['date', 'adjDividend']],
+                            key=f'porto_div_history_{symbol}',
                             column_config={
                                 'date': st.column_config.DateColumn('Ex-date'),
                                 'adjDividend': st.column_config.NumberColumn('Dividend / share', format='%,.1f')
@@ -838,9 +842,9 @@ with st.expander('Sector exposure', icon=':material/donut_small:', expanded=Fals
         st.markdown('**Dividend by sector**')
         st.caption(
             f'{len(sector_df)} sectors · IDR {total_income:,.0f} a year. '
-            'Select a row to see its holdings.'
+            'Click a row to see its holdings.'
         )
-        sector_event = st.dataframe(
+        sector_event = table(
             sector_df[['sector', 'holdings', 'total_dividend', 'share']],
             on_select='rerun',
             selection_mode='single-row',
@@ -916,10 +920,11 @@ with st.expander('Sector exposure', icon=':material/donut_small:', expanded=Fals
             st.markdown(f'**{sector_name} holdings**')
             st.caption(
                 f'{int(sector_row["holdings"])} stock{"s" if sector_row["holdings"] != 1 else ""} · '
-                f'{sector_row["share"]:.1f}% of your dividend income. Clear the selection to see the mix.'
+                f'{sector_row["share"]:.1f}% of your dividend income. Click the row again to see the mix.'
             )
-            st.dataframe(
+            table(
                 df[df['sector'] == sector_name][['Symbol', 'total_dividend']].sort_values('total_dividend', ascending=False),
+                key='porto_sector_holdings_table',
                 hide_index=True,
                 width='stretch',
                 column_config={

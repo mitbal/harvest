@@ -14,6 +14,7 @@ import streamlit as st
 import harvest.data as hd
 import harvest.plot as hp
 from harvest import page_ui as ui
+from harvest.screener_table import table
 from harvest.utils import setup_logging
 
 
@@ -768,7 +769,7 @@ if active_view == 'table':
             st.warning('None of the selected metrics are available in this dataset.')
         else:
             table_df = pd.DataFrame(rows).set_index('Metric')
-            st.dataframe(table_df.style.map(comparison_cell_style), width='stretch')
+            table(table_df.style.map(comparison_cell_style), key='comp_metric_table')
             st.caption('Best and Weakest use only valid values. Tied marks equal valid values. N/A means missing or financially invalid data.')
             with st.expander('Metric definitions and comparison rules'):
                 for label in selected_metrics:
@@ -871,7 +872,7 @@ elif active_view == 'dist':
                 'Value': format_metric_value(selected_label, value, divisor, currency_suffix) if value is not None else 'N/A',
                 'Peer context': rank['text'] if rank else 'No valid peer comparison',
             })
-        st.dataframe(pd.DataFrame(summary).set_index('Stock'), width='stretch')
+        table(pd.DataFrame(summary).set_index('Stock'), key='comp_dist_summary')
 
 
 elif active_view == 'history':
@@ -941,7 +942,10 @@ elif active_view == 'history':
         st.altair_chart(chart, width='stretch', theme=None)
 
         summary = performance_summary(perf_df, plotted)
-        st.dataframe(summary.map(format_signed_pct), width='stretch')
+        # Numbers, not text, so gains show green and losses orange like the screener; N/A shows as a dash
+        table(summary * 100, key='comp_perf_summary', column_config={
+            name: st.column_config.NumberColumn(name, format='%+.1f%%') for name in summary.columns
+        })
         st.caption(
             f'From {common_start:%d %b %Y} to each stock\'s latest close. Total return reinvests every dividend '
             'at the close on its ex-date; taxes and fees are ignored. Max drawdown is the largest peak-to-trough '
@@ -1148,4 +1152,4 @@ else:
                     x_label: format_metric_value(x_label, comp_df.loc[stock, x_spec.source], divisor, currency_suffix),
                     y_label: format_metric_value(y_label, comp_df.loc[stock, y_spec.source], divisor, currency_suffix),
                 })
-            st.dataframe(pd.DataFrame(summary).set_index('Stock'), width='stretch')
+            table(pd.DataFrame(summary).set_index('Stock'), key='comp_scatter_summary')

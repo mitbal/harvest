@@ -5,19 +5,21 @@ A custom component, because st.dataframe cannot put a picture and two lines of t
 cell or style rows. Sorting happens in the browser, so clicking a header does not rerun the
 page; clicking a row sends its ticker back once (a trigger), like a fresh table selection.
 """
+import datetime
 import math
+import re
 
 import pandas as pd
 import streamlit as st
 
 
 # Column kinds the frontend knows how to draw. Anything else is drawn as plain text.
-KINDS = {'rank', 'number', 'pct', 'yield', 'signed', 'sector', 'text', 'score', 'date'}
+KINDS = {'rank', 'number', 'pct', 'yield', 'signed', 'sector', 'text', 'score', 'date', 'compact', 'check'}
 
 _HTML = """
 <div class="pdt">
   <div class="pdt-scroll"><table class="pdt-table"><thead></thead><tbody></tbody></table></div>
-  <p class="pdt-empty" hidden>No stocks match these filters.</p>
+  <p class="pdt-empty" hidden></p>
 </div>
 """
 
@@ -132,13 +134,21 @@ _CSS = """
 .score span { min-width: 40px; color: #10251d; font-weight: 600; }
 
 /* The screener's rows are roomier, so its ten rows fill the screen: a bigger logo, and the
-   company name under the ticker. data_table (not selectable) keeps the compact rows. */
-.pdt.selectable .pdt-table tbody td { padding-top: 10px; padding-bottom: 10px; }
-.pdt.selectable .sym { gap: 12px; }
-.pdt.selectable .logo, .pdt.selectable .ini { width: 32px; height: 32px; }
-.pdt.selectable .ini { font-size: 11px; }
-.pdt.selectable .sym-text { flex-direction: column; align-items: flex-start; gap: 0; }
-.pdt.selectable .sym-name { line-height: 18px; max-width: 220px; }
+   company name under the ticker. data_table and table keep the compact rows. */
+.pdt.roomy .pdt-table tbody td { padding-top: 10px; padding-bottom: 10px; }
+.pdt.roomy .sym { gap: 12px; }
+.pdt.roomy .logo, .pdt.roomy .ini { width: 32px; height: 32px; }
+.pdt.roomy .ini { font-size: 11px; }
+.pdt.roomy .sym-text { flex-direction: column; align-items: flex-start; gap: 0; }
+.pdt.roomy .sym-name { line-height: 18px; max-width: 220px; }
+
+/* Long text (a test's evidence, a setup's parameters) wraps instead of stretching the table */
+.pdt-table td.wrap { white-space: normal; min-width: 220px; max-width: 420px; }
+.lnk { color: #066642; font-weight: 700; text-decoration: none; }
+.lnk:hover { text-decoration: underline; }
+.lnk:focus-visible { outline: 2px solid #073f2e; outline-offset: 2px; border-radius: 4px; }
+.check { color: #15803d; font-weight: 800; }
+.cross { color: #c2410c; font-weight: 800; }
 
 .pdt-empty { margin: 0; padding: 28px 20px; text-align: center; color: #5c6d66; font-size: 14px; }
 """
@@ -163,9 +173,15 @@ function esc(value) {
     {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch]))
 }
 
-function fmt(value, decimals) {
-  return Number(value).toLocaleString('en-US', {minimumFractionDigits: decimals, maximumFractionDigits: decimals})
+// decimals < 0: as many as needed, up to four (0.009, 0.2635), like st.dataframe's default
+function fmt(value, decimals, group = true) {
+  const [lo, hi] = decimals < 0 ? [0, 4] : [decimals, decimals]
+  return Number(value).toLocaleString('en-US', {
+    minimumFractionDigits: lo, maximumFractionDigits: hi, useGrouping: group !== false})
 }
+
+const COMPACT = new Intl.NumberFormat('en-US', {notation: 'compact', maximumFractionDigits: 1})
+const LEFT_KINDS = ['sector', 'text', 'date']
 
 function initials(ticker) {
   let hash = 0
@@ -174,41 +190,58 @@ function initials(ticker) {
   return `<span class="ini" style="background:${bg};color:${fg}" aria-hidden="true">${esc(ticker.slice(0, 2))}</span>`
 }
 
-function cell(col, value, scoreMax) {
-  const align = ['sector', 'text', 'date'].includes(col.kind) ? ' class="l"' : ''
+function cell(col, value, scoreMax, style, href) {
+  const left = LEFT_KINDS.includes(col.kind)
+  const cls = [left ? 'l' : '', col.wrap ? 'wrap' : ''].filter(Boolean).join(' ')
+  const align = cls ? ` class="${cls}"` : ''
   if (value === null || value === undefined || value === '') return `<td${align}><span class="na">–</span></td>`
   const d = col.decimals ?? 2
+  const g = col.group
+  const pre = esc(col.prefix ?? '')
   const suffix = esc(col.suffix ?? '')
+  const css = style ? ` style="${esc(style)}"` : ''
   switch (col.kind) {
     case 'rank':
       return `<td class="c-rank">${fmt(value, 0)}</td>`
     case 'yield':
-      return `<td><span class="yield">${fmt(value, d)}%</span></td>`
+      return `<td><span class="yield"${css}>${fmt(value, d, g)}%</span></td>`
     case 'pct':
-      return `<td>${fmt(value, d)}%</td>`
+      return `<td><span${css}>${pre}${fmt(value, d, g)}${col.suffix ?? '%'}</span></td>`
     case 'signed': {
       const tone = value > 0 ? 'up' : value < 0 ? 'down' : 'flat'
       const sign = value > 0 ? '+' : value < 0 ? '−' : ''
-      return `<td><span class="${tone}">${sign}${fmt(Math.abs(value), d)}%</span></td>`
+      return `<td><span class="${tone}"${css}>${sign}${pre}${fmt(Math.abs(value), d, g)}${esc(col.suffix ?? '%')}</span></td>`
     }
+    case 'compact':
+      return `<td><span${css}>${pre}${COMPACT.format(Number(value))}${suffix}</span></td>`
+    case 'check':
+      return value
+        ? `<td><span class="check" aria-label="Yes">✓</span></td>`
+        : `<td><span class="na" aria-label="No">–</span></td>`
     case 'sector': {
       const color = SECTOR_COLORS[value] ?? '#8a9a93'
       return `<td class="l"><span class="sector"><span class="dot" style="background:${color}"></span>${esc(value)}</span></td>`
     }
     case 'text':
-      return `<td class="l">${esc(value)}</td>`
+      if (href) return `<td${align}><a class="lnk" href="${esc(href)}" target="_blank" rel="noopener"${css}>${esc(value)}</a></td>`
+      return `<td${align}><span${css}>${esc(value)}</span></td>`
     case 'date': {
       const day = new Date(`${String(value).slice(0, 10)}T00:00:00`)
-      const shown = isNaN(day) ? String(value) : day.toLocaleDateString('en-GB', {day: '2-digit', month: 'short', year: 'numeric'})
+      const parts = col.noyear ? {day: '2-digit', month: 'short'} : {day: '2-digit', month: 'short', year: 'numeric'}
+      const shown = isNaN(day) ? String(value) : day.toLocaleDateString('en-GB', parts)
       return `<td class="l">${esc(shown)}</td>`
     }
     case 'score': {
-      const width = scoreMax > 0 ? Math.max(3, Math.round(value / scoreMax * 100)) : 0
-      return `<td><span class="score"><span class="track"><span class="fill" style="display:block;width:${width}%"></span></span><span>${fmt(value, d)}</span></span></td>`
+      // A bar from min to max (the column's largest value when no max is given), then the number
+      const lo = col.min ?? 0
+      const hi = col.max ?? scoreMax
+      const share = hi > lo ? Math.min(1, Math.max(0, (value - lo) / (hi - lo))) : 0
+      const width = hi > lo ? Math.max(3, Math.round(share * 100)) : 0
+      return `<td><span class="score"><span class="track"><span class="fill" style="display:block;width:${width}%"></span></span><span>${pre}${fmt(value, d, g)}${suffix}</span></span></td>`
     }
     default: {
-      const cls = col.strong ? ' class="strong"' : ''
-      return `<td><span${cls}>${fmt(value, d)}${suffix}</span></td>`
+      const strong = col.strong ? ' class="strong"' : ''
+      return `<td><span${strong}${css}>${pre}${fmt(value, d, g)}${suffix}</span></td>`
     }
   }
 }
@@ -241,13 +274,15 @@ function render(state) {
     const active = sort && sort.key === col.key
     const ariaSort = active ? ` aria-sort="${sort.dir === 'asc' ? 'ascending' : 'descending'}"` : ''
     const arrow = active ? `<span class="pdt-arrow" aria-hidden="true">${sort.dir === 'asc' ? '▲' : '▼'}</span>` : ''
-    const left = ['sector', 'text', 'date'].includes(col.kind) || col.key === '__stock' ? ' l' : ''
+    const left = LEFT_KINDS.includes(col.kind) || col.key === '__stock' ? ' l' : ''
     const title = col.help ? ` title="${esc(col.help)}"` : ''
     return `<th scope="col" class="${extraClass}${left}"${ariaSort}${title}><button type="button" data-sort="${esc(col.key)}">${esc(col.label)}${arrow}</button></th>`
   }
   const showStock = data.show_stock !== false
   root.classList.toggle('bare', data.bare === true)
   root.classList.toggle('selectable', data.selectable !== false)
+  root.classList.toggle('roomy', data.roomy === true)
+  root.querySelector('.pdt-empty').textContent = data.empty_text || 'No rows to show.'
   const stockCol = {key: '__stock', label: 'Stock', help: 'Click a row to open the stock below'}
   root.querySelector('thead').innerHTML = '<tr>'
     + (rankCol ? header(rankCol, 'c-rank') : '')
@@ -277,7 +312,7 @@ function render(state) {
       + `<button type="button" class="sym-btn">${esc(row.t)}</button>${tags}</div>${name}</div></div></td>`
     const cells = columns.map((col, i) => {
       if (col === rankCol) return ''
-      return cell(col, row.v[i], scoreMax[i])
+      return cell(col, row.v[i], scoreMax[i], row.c ? row.c[i] : null, row.h ? row.h[i] : null)
     }).join('')
     const rank = rankCol ? cell(rankCol, row.v[0]) : ''
     return `<tr data-id="${esc(row.id)}"${sel}>${rank}${symbol}${cells}</tr>`
@@ -295,7 +330,7 @@ const ROW_PX = 37, ROOMY_ROW_PX = 59, HEAD_PX = 35
 function fit(state) {
   const {root, data} = state
   const n = data.visible_rows || 10
-  const rowPx = data.selectable === false ? ROW_PX : ROOMY_ROW_PX
+  const rowPx = data.roomy === true ? ROOMY_ROW_PX : ROW_PX
   const scroll = root.querySelector('.pdt-scroll')
   const head = root.querySelector('thead')
   const trs = root.querySelectorAll('tbody tr')
@@ -323,7 +358,7 @@ export default function (component) {
         // Rank is already shown best first, so its first click reverses it.
         const key = sortButton.dataset.sort
         const current = SORTS.get(state.data.user_key)
-        const textFirst = key === '__stock' || ['sector', 'text', 'date'].includes(
+        const textFirst = key === '__stock' || LEFT_KINDS.includes(
           (state.data.columns.find(c => c.key === key) || {}).kind)
         const first = textFirst ? 'asc' : 'desc'
         let next
@@ -337,9 +372,13 @@ export default function (component) {
       }
       const row = event.target.closest('tbody tr[data-id]')
       if (!row || state.data.selectable === false) return
+      // A table that toggles (table() with on_select) lets a second click clear the selection
+      const clearing = state.data.toggle === true && row.classList.contains('sel')
       root.querySelectorAll('tbody tr.sel').forEach(tr => { tr.classList.remove('sel'); tr.removeAttribute('aria-selected') })
-      row.classList.add('sel')
-      row.setAttribute('aria-selected', 'true')
+      if (!clearing) {
+        row.classList.add('sel')
+        row.setAttribute('aria-selected', 'true')
+      }
       state.setTriggerValue('selected', row.dataset.id)
     })
 
@@ -360,7 +399,30 @@ export default function (component) {
 }
 """
 
-_TABLE = st.components.v2.component('pdx_screener_table', html=_HTML, css=_CSS, js=_JS)
+def _table_component():
+    # Registered on every call, like page_ui's share bar: the registry belongs to the Streamlit
+    # runtime, so a registration made when this module was first imported can be gone (a module
+    # imported before the runtime started, as tests do, or a dev reload). Registering again is cheap.
+    return st.components.v2.component('pdx_screener_table', html=_HTML, css=_CSS, js=_JS)
+
+
+def _spec(col: dict) -> dict:
+    """What the frontend needs to draw one column; see screener_table() for the keys."""
+    return {
+        'key': col['key'],
+        'label': col.get('label', col['key']),
+        'help': col.get('help'),
+        'kind': col.get('kind') if col.get('kind') in KINDS else 'number',
+        'decimals': col.get('decimals', 2),
+        'prefix': col.get('prefix'),
+        'suffix': col.get('suffix'),
+        'group': col.get('group', True),
+        'min': col.get('min'),
+        'max': col.get('max'),
+        'wrap': bool(col.get('wrap')),
+        'noyear': bool(col.get('noyear')),
+        'strong': bool(col.get('strong')),
+    }
 
 
 def _clean(value):
@@ -369,6 +431,10 @@ def _clean(value):
         return None
     if isinstance(value, (bool,)):
         return value
+    if isinstance(value, (list, tuple)):
+        return ', '.join(str(item) for item in value)
+    if isinstance(value, (datetime.date, pd.Timestamp)):
+        return None if pd.isna(value) else value.isoformat()[:10]
     if isinstance(value, (int, float)) or hasattr(value, 'item'):
         try:
             number = float(value)
@@ -376,7 +442,7 @@ def _clean(value):
             return str(value)
         if math.isnan(number) or math.isinf(number):
             return None
-        return round(number, 4)
+        return round(number, 6)
     if pd.isna(value):
         return None
     return str(value)
@@ -418,19 +484,8 @@ def screener_table(df: pd.DataFrame, columns: list[dict], *, key: str, selected:
     Put a ``kind='rank'`` column first to pin it left of the stock cell. The table is sized to
     show ``visible_rows`` rows; the rest scroll inside it under a fixed header.
     """
-    spec = [
-        {
-            'key': col['key'],
-            'label': col.get('label', col['key']),
-            'help': col.get('help'),
-            'kind': col.get('kind') if col.get('kind') in KINDS else 'number',
-            'decimals': col.get('decimals', 2),
-            'suffix': col.get('suffix'),
-            'strong': bool(col.get('strong')),
-        }
-        for col in columns
-    ]
-    result = _TABLE(
+    spec = [_spec(col) for col in columns]
+    result = _table_component()(
         key=key,
         data={
             'user_key': key,
@@ -438,6 +493,8 @@ def screener_table(df: pd.DataFrame, columns: list[dict], *, key: str, selected:
             'rows': table_rows(df, spec, logo_base=logo_base, name_col=name_col),
             'selected': selected,
             'visible_rows': int(visible_rows),
+            'roomy': True,
+            'empty_text': 'No stocks match these filters.',
         },
         on_selected_change=lambda: None,
     )
@@ -452,25 +509,14 @@ def data_table(df: pd.DataFrame, columns: list[dict], *, key: str, visible_rows:
     ``columns`` is as for screener_table; a ``kind='date'`` column takes ISO date strings.
     ``bare`` drops the outer border, for a table that already sits inside a card.
     """
-    spec = [
-        {
-            'key': col['key'],
-            'label': col.get('label', col['key']),
-            'help': col.get('help'),
-            'kind': col.get('kind') if col.get('kind') in KINDS else 'number',
-            'decimals': col.get('decimals', 2),
-            'suffix': col.get('suffix'),
-            'strong': bool(col.get('strong')),
-        }
-        for col in columns
-    ]
+    spec = [_spec(col) for col in columns]
     frame = df.reset_index(drop=True)
     keys = [col['key'] for col in spec]
     rows = [
         {'id': str(i), 't': '', 'v': [_clean(value) for value in record]}
         for i, record in enumerate(frame.reindex(columns=keys).itertuples(index=False, name=None))
     ]
-    _TABLE(
+    _table_component()(
         key=key,
         data={
             'user_key': key,
@@ -484,3 +530,264 @@ def data_table(df: pd.DataFrame, columns: list[dict], *, key: str, visible_rows:
         },
         on_selected_change=lambda: None,
     )
+
+
+# ---------------------------------------------------------------------------
+# table(): st.dataframe's arguments, drawn as this table
+# ---------------------------------------------------------------------------
+
+# printf-style formats as st.column_config takes them: 'IDR %,d', '%+.1f%%', '%d sessions'
+_FORMAT = re.compile(r'^(?P<pre>[^%]*)%(?P<flags>[+,\- 0]*)(?:\.(?P<dec>\d+))?(?P<conv>[dfi])(?P<post>.*)$')
+
+
+def _from_format(fmt: str | None, spec: dict) -> dict:
+    """Fill a number column's kind, decimals, prefix and suffix from a column_config format."""
+    if not fmt or fmt in ('localized', 'plain', 'accounting'):
+        return spec
+    if fmt == 'compact':
+        return {**spec, 'kind': 'compact'}
+    if fmt == 'percent':
+        return {**spec, 'kind': 'pct', 'decimals': 2, 'scale': 100}
+    if fmt == 'dollar':
+        return {**spec, 'prefix': '$', 'decimals': 2}
+    match = _FORMAT.match(fmt)
+    if not match:
+        return spec
+    flags = match['flags']
+    decimals = int(match['dec']) if match['dec'] else (0 if match['conv'] in 'di' else 6)
+    post = match['post'].replace('%%', '%')
+    spec = {**spec, 'decimals': decimals, 'prefix': match['pre'] or None}
+    if '+' in flags:
+        return {**spec, 'kind': 'signed', 'suffix': post}
+    if post.startswith('%'):
+        return {**spec, 'kind': 'pct', 'suffix': post}
+    return {**spec, 'suffix': post or None}
+
+
+def _infer(series: pd.Series) -> dict:
+    """A column with no config: numbers, dates, ticks or text, from its values."""
+    if pd.api.types.is_bool_dtype(series):
+        return {'kind': 'check'}
+    if pd.api.types.is_datetime64_any_dtype(series):
+        return {'kind': 'date'}
+    if pd.api.types.is_numeric_dtype(series):
+        values = series.dropna()
+        whole = pd.api.types.is_integer_dtype(series) or (
+            not values.empty and bool((values == values.round()).all()))
+        return {'kind': 'number', 'decimals': 0 if whole else -1}
+    sample = series.dropna()
+    first = sample.iloc[0] if not sample.empty else None
+    if type(first).__name__ in ('bool', 'bool_'):
+        return {'kind': 'check'}
+    if isinstance(first, (datetime.date, pd.Timestamp)):
+        return {'kind': 'date'}
+    return {'kind': 'text'}
+
+
+def _column(name: str, series: pd.Series, config) -> dict | None:
+    """One column spec from st.dataframe's column_config entry (None hides the column)."""
+    spec = {'key': name, 'label': name, **_infer(series)}
+    if isinstance(config, str):
+        spec['label'] = config
+    if not isinstance(config, dict):
+        spec['group'] = not ('year' in f"{name} {spec['label']}".lower() and spec.get('decimals') == 0)
+        return spec
+    if config.get('hidden'):
+        return None
+    if config.get('label') is not None:
+        spec['label'] = config['label']
+    if config.get('help'):
+        spec['help'] = config['help']
+    type_config = config.get('type_config') or {}
+    kind = type_config.get('type')
+    if kind == 'link':
+        spec.update({'kind': 'text', 'link': True, 'display_text': type_config.get('display_text')})
+    elif kind in ('text', 'list', 'selectbox', 'multiselect'):
+        spec['kind'] = 'text'
+    elif kind in ('date', 'datetime', 'time'):
+        spec['kind'] = 'date' if kind != 'time' else 'text'
+        spec['noyear'] = bool(type_config.get('format')) and 'Y' not in type_config['format']
+    elif kind == 'checkbox':
+        spec['kind'] = 'check'
+    elif kind == 'number':
+        spec = _from_format(type_config.get('format'), {**spec, 'kind': 'number'})
+    elif kind == 'progress':
+        spec = _from_format(type_config.get('format'), {**spec, 'kind': 'number'})
+        spec.update({'kind': 'score', 'min': type_config.get('min_value'), 'max': type_config.get('max_value')})
+    # Thousands separators throughout (Rp 4,010), except on calendar years
+    spec['group'] = not ('year' in f"{name} {spec['label']}".lower() and spec.get('decimals') == 0)
+    return spec
+
+
+def _link_text(url, display_text) -> str | None:
+    """What a LinkColumn shows: its display_text, or the regex's first group matched on the URL."""
+    if url is None or (not isinstance(url, str) and pd.isna(url)):
+        return None
+    if not display_text:
+        return str(url)
+    try:
+        match = re.search(display_text, str(url))
+    except re.error:
+        return display_text
+    if match is None:
+        return display_text if not any(ch in display_text for ch in '()[]\\^$*+?') else str(url)
+    return match.group(1) if match.groups() else display_text
+
+
+def _cell_styles(styler, frame: pd.DataFrame, names: list) -> list[list[str | None]] | None:
+    """Per-cell colours from a pandas Styler (st.dataframe draws them too), by row and shown column."""
+    try:
+        ctx = styler._compute().ctx
+    except Exception:
+        return None
+    if not ctx:
+        return None
+    position = {str(name): i for i, name in enumerate(frame.columns)}
+    keep = ('color', 'background-color', 'font-weight')
+    styles = [[None] * len(names) for _ in range(len(frame))]
+    for (row, col), props in ctx.items():
+        name = str(styler.data.columns[col])
+        if name not in names or row >= len(frame) or position.get(name) is None:
+            continue
+        css = '; '.join(f'{prop}: {value}' for prop, value in props if prop in keep)
+        if css:
+            styles[row][names.index(name)] = css + ('; padding: 1px 6px; border-radius: 6px' if 'background' in css else '')
+    return styles
+
+
+def _selection_key(key: str) -> str:
+    return f'_table_selection_{key}'
+
+
+def _on_click(key: str, index: list, on_select) -> None:
+    """A row was clicked: select it, or clear it when it was already selected, then run on_select."""
+    state = st.session_state.get(key)
+    clicked = getattr(state, 'selected', None)
+    if clicked is None and isinstance(state, dict):
+        clicked = state.get('selected')
+    if not isinstance(clicked, str) or not clicked.isdigit() or int(clicked) >= len(index):
+        return
+    label = index[int(clicked)]
+    store = _selection_key(key)
+    st.session_state[store] = None if st.session_state.get(store) == label else label
+    if callable(on_select):
+        on_select()
+
+
+class _Selection(dict):
+    """Like the result of a selectable st.dataframe: ``.selection.rows`` and ``.selection['rows']``."""
+
+    def __getattr__(self, name):
+        try:
+            return self[name]
+        except KeyError:
+            raise AttributeError(name) from None
+
+
+def table(data, *, key: str, column_config: dict | None = None, column_order=None, hide_index: bool | None = None,
+          height: int | None = None, on_select='ignore', selection_mode: str = 'single-row', bare: bool = False,
+          visible_rows: int | None = None, empty_text: str | None = None, **_ignored):
+    """
+    ``st.dataframe`` in the screener's table style: same ``column_config`` (number formats,
+    progress bars, dates, ticks, lists), ``column_order`` and ``hide_index``; a pandas Styler keeps
+    its text and background colours. Sorting happens in the browser.
+
+    With ``on_select`` ('rerun' or a callback) a click selects one row and a second click clears
+    it; the result has ``.selection.rows`` like st.dataframe's. ``bare`` drops the outer border, for
+    a table that sits inside a card. ``height`` in pixels becomes a number of visible rows.
+    """
+    styler = data if hasattr(data, '_compute') and hasattr(data, 'data') else None
+    frame = styler.data if styler is not None else data
+    if not isinstance(frame, pd.DataFrame):
+        frame = pd.DataFrame(frame)
+    column_config = dict(column_config or {})
+
+    # The index is shown, as st.dataframe does, unless hide_index or it is a plain 0..n-1 range
+    show_index = not hide_index and not (hide_index is None and isinstance(frame.index, pd.RangeIndex))
+    shown = frame.reset_index() if show_index else frame.copy()
+    if show_index:
+        index_name = shown.columns[0]
+        column_config.setdefault(index_name, column_config.pop('_index', None) or (
+            frame.index.name if frame.index.name is not None else ''))
+    shown.columns = [str(name) for name in shown.columns]
+    column_config = {str(name): value for name, value in column_config.items()}
+
+    order = [str(name) for name in column_order] if column_order is not None else list(shown.columns)
+    if show_index and column_order is not None:
+        order = [shown.columns[0]] + [name for name in order if name != shown.columns[0]]
+    names, spec = [], []
+    for name in order:
+        if name not in shown.columns:
+            continue
+        col = _column(name, shown[name], column_config.get(name))
+        if col is None:
+            continue
+        if col['kind'] == 'text' and not col.get('link'):
+            lengths = shown[name].dropna().astype(str).str.len()
+            col['wrap'] = bool(not lengths.empty and lengths.max() > 60)
+        names.append(name)
+        spec.append(col)
+    # Sectors get the screener's coloured dots
+    for col in spec:
+        if col['kind'] == 'text' and not col.get('link') and col['label'].lower() == 'sector':
+            col['kind'] = 'sector'
+    # A leading Rank column is drawn muted and stays put when the table scrolls sideways
+    if spec and spec[0]['label'].lower() == 'rank' and spec[0]['kind'] == 'number':
+        spec[0]['kind'] = 'rank'
+
+    columns = [_spec(col) for col in spec]
+    values = shown.reindex(columns=names)
+    links = {i: values[name].tolist() for i, (col, name) in enumerate(zip(spec, names)) if col.get('link')}
+    for i, name in enumerate(names):
+        if i in links:
+            values[name] = [_link_text(url, spec[i].get('display_text')) for url in links[i]]
+    for col, name in zip(spec, names):
+        if col.get('scale'):
+            values[name] = pd.to_numeric(values[name], errors='coerce') * col['scale']
+    styles = _cell_styles(styler, shown if not show_index else frame, names) if styler is not None else None
+
+    selectable = on_select not in (None, False, 'ignore')
+    index = list(frame.index)
+    selected = None
+    if selectable:
+        label = st.session_state.get(_selection_key(key))
+        positions = [i for i, value in enumerate(index) if value == label] if label is not None else []
+        selected = str(positions[0]) if len(positions) == 1 else None
+        if selected is None:
+            st.session_state[_selection_key(key)] = None
+
+    rows = []
+    for i, record in enumerate(values.itertuples(index=False, name=None)):
+        row = {'id': str(i), 't': '', 'v': [_clean(value) for value in record]}
+        if styles is not None:
+            row['c'] = styles[i]
+        if links:
+            row['h'] = [(links[j][i] if j in links and isinstance(links[j][i], str) else None) for j in range(len(names))]
+        rows.append(row)
+    if visible_rows is None:
+        visible_rows = max(3, round((height - 35) / 37)) if height else 10
+
+    _table_component()(
+        key=key,
+        data={
+            'user_key': key,
+            'columns': columns,
+            'rows': rows,
+            'selected': selected,
+            'visible_rows': int(visible_rows),
+            'show_stock': False,
+            'selectable': selectable,
+            'toggle': selectable,
+            'bare': bool(bare),
+            'empty_text': empty_text,
+        },
+        on_selected_change=(lambda: _on_click(key, index, on_select)) if selectable else (lambda: None),
+    )
+    return _Selection(selection=_Selection(rows=[int(selected)] if selected is not None else [], columns=[], cells=[]))
+
+
+def payload_frame(payload: dict) -> pd.DataFrame:
+    """A drawn table's rows as a DataFrame with its column keys, for tests (AppTest sees the
+    component's JSON, not a dataframe element). Values are as sent: link text, ISO dates, joined lists."""
+    keys = [col['key'] for col in payload.get('columns', [])]
+    return pd.DataFrame([row['v'] for row in payload.get('rows', [])], columns=keys)
