@@ -105,50 +105,67 @@ def clip(name: str, label: str, caption: str = '', sources=None, poster: str = '
 
 SUPPORTER_VIEW = 'Supporter view. Free visitors see the top pick.'
 
-# (tab, title, description, page, clip name, preview markup)
+# (tab, title, (lead, points), page, clip name, preview markup). The points fill the card's text column
+# beside the clip, which is much taller than one paragraph.
 FEATURES = {
     'research': [
         ('Screener', 'Find consistent dividend payers.',
-         'Rank stocks by a Balanced, Income, Growth or Potential score, narrow the list with Syariah and ownership '
-         'filters, then open any stock for its dividends, financials, valuation, intrinsic value and buy timing.',
+         ('Rank stocks by a Balanced, Income, Growth or Potential score.',
+          ['Narrow the list with Syariah and ownership filters',
+           'Open any stock for its dividends, financials and valuation',
+           'Check its intrinsic value and buy timing']),
          'stock_picker', 'screener',
          clip('screener', 'The Screener ranking table, scrolled and hovered row by row')),
         ('Calendar', 'Plan around dividend dates.',
-         'See a full year of ex-dates at a glance, zoom into a single month, or list each month\'s payers by yield, '
-         'for JKSE or the S&P 500. Share the Full Year view as an image.',
+         ('See a full year of ex-dates at a glance, for JKSE or the S&P 500.',
+          ['Zoom into a single month',
+           'List each month\'s payers by yield',
+           'Share the Full Year view as an image']),
          'calendar', 'calendar',
          clip('calendar', 'The Dividend Calendar switching between the full year, a single month and the month tables')),
         ('Portfolio', 'How close are you to your income goal?',
-         'See annual dividend income, yield on cost, sectors and progress toward your target in one place, '
-         'saved to your account when you log in.',
+         ('See your dividend income and progress toward your target in one place.',
+          ['Annual dividend income and yield on cost',
+           'Your holdings by sector',
+           'Saved to your account when you log in']),
          'porto_overview', 'portfolio',
          clip('portfolio', 'A sample portfolio loaded into Portfolio Analytics, then scrolled through its charts')),
         ('Simulator', 'See what reinvesting could change.',
-         'Simulate a fixed yield, a single stock or a whole portfolio, with and without reinvesting the dividends.',
+         ('Project how your dividend income could grow, year by year.',
+          ['Start from a fixed yield, a single stock or a whole portfolio',
+           'Compare with and without reinvesting the dividends']),
          'simulator', 'simulator',
          clip('simulator', 'The Compounding Simulator growing a fixed-yield projection year by year')),
     ],
     'market': [
         ('Heatmap', 'See which sectors are moving.',
-         'Scan returns by sector, industry and market cap for JKSE and the S&P 500, plus world indices and '
-         'currencies against the rupiah.',
+         ('Scan returns by sector, industry and market cap.',
+          ['JKSE and the S&P 500',
+           'World indices',
+           'Currencies against the rupiah']),
          'market_watch', 'heatmap',
          clip('heatmap', 'The Market Heatmap, hovering over sectors and stocks')),
         ('Comparison', 'Look past the headline yield.',
-         'Compare up to five stocks on income, quality, growth and total return over the same period, '
-         'or start from a preset group such as the big banks.',
+         ('Compare up to five stocks over the same period.',
+          ['Income, quality, growth and total return side by side',
+           'Start from a preset group such as the big banks']),
          'stock_comparison', 'comparison',
          clip('comparison', 'Stock Comparison loading a preset group, then its scatter and history views')),
         ('Timing', 'Study the days around an ex-date.',
-         'Compare historical price patterns before and after dividends, and how long the price took to recover. '
-         'A pattern is not a guaranteed entry point.',
+         ('Compare historical price patterns before and after dividends. A pattern is not a guaranteed entry '
+          'point.',
+          ['Seasonality across the year',
+           'The days around each ex-date',
+           'How long the price took to recover']),
          'best_timing', 'timing',
          clip('timing', 'Dividend Timing charts of seasonality and the days around the ex-date')),
     ],
     'trade': [
         ('Dividend Play', 'Check the entry window.',
-         'Buy a dividend payer on a dip ahead of its ex-date, then sell into the run-up. Every past ex-date is one '
-         'trade. Free access includes the top entry window and the full evidence for BBRI.',
+         ('Buy a dividend payer on a dip ahead of its ex-date, then sell into the run-up.',
+          ['Every past ex-date counts as one trade',
+           'Free access includes the top entry window',
+           'Free access also has the full evidence for BBRI']),
          'dividend_play', 'dividend_play',
          # The original walkthrough: Today's entry window cards, then one stock's evidence. It is not made by the
          # clip recorder, so its length (9.6s) was added to clips.json by hand.
@@ -159,18 +176,24 @@ FEATURES = {
                        (f'{STATIC_HOME}/dividend_play_demo.mp4', 'video/mp4')],
               poster=f'{STATIC_HOME}/dividend_play_demo.webp')),
         ('Swing Play', 'Review next-session setups.',
-         'Short swings on liquid IDX stocks, confirmed at the close and bought in the next session. Everyone sees the '
-         'top plan; supporters see every plan, the evidence for any stock and the research Lab.',
+         ('Short swings on liquid IDX stocks, confirmed at the close and bought in the next session.',
+          ['Everyone sees the top plan',
+           'Supporters see every plan and the evidence for any stock',
+           'Supporters also get the research Lab']),
          'day_trading', 'swing',
          clip('swing', 'Swing Play\'s plans for the next session, scrolled', SUPPORTER_VIEW)),
         ('Value Play', 'Find growth at a discount.',
-         'Profitable IDX businesses whose P/E and P/S sit below their own history while revenue and earnings keep '
-         'growing. Supporters see every candidate and can test the screen in the Lab.',
+         ('Profitable IDX businesses whose P/E and P/S sit below their own history.',
+          ['Revenue and earnings still growing',
+           'Supporters see every candidate',
+           'Supporters can test the screen in the Lab']),
          'backtester', 'value',
          clip('value', 'Value Play\'s growth-at-a-discount candidates, scrolled', SUPPORTER_VIEW)),
         ('My Trades', 'Keep track of the trades you take.',
-         'Tonight\'s signals from every tool and the dates coming up, in one place. Supporters log trades, track '
-         'sell-by dates and get Telegram reminders.',
+         ('Tonight\'s signals from every tool and the dates coming up, in one place.',
+          ['Supporters log the trades they take',
+           'Track sell-by dates',
+           'Get Telegram reminders']),
          'my_trades', 'mytrades',
          clip('mytrades', 'My Trades: tonight\'s signals from every tool and the dates coming up, scrolled',
               SUPPORTER_VIEW)),
@@ -183,7 +206,7 @@ def feature_box(group: str, auto: bool = False) -> str:
     script below): a bar under the open tab fills over the length of its clip, and a tab the visitor picks starts
     the wait over from there."""
     tabs, panels = [], []
-    for i, (tab, title, desc, page, clip_name, preview) in enumerate(FEATURES[group]):
+    for i, (tab, title, (lead, points), page, clip_name, preview) in enumerate(FEATURES[group]):
         on = i == 0
         cls = ' class="is-on"' if on else ''
         progress = ''
@@ -194,7 +217,8 @@ def feature_box(group: str, auto: bool = False) -> str:
                     f'{esc(tab)}{progress}</button>')
         panels.append(
             f'<div class="pd-feature" data-panel="{i}"{"" if on else " hidden"}>'
-            f'<div class="pd-feature-copy"><h3>{esc(title)}</h3><p>{esc(desc)}</p>'
+            f'<div class="pd-feature-copy"><h3>{esc(title)}</h3><p>{esc(lead)}</p>'
+            f'<ul class="pd-points">{"".join(f"<li>{esc(point)}</li>" for point in points)}</ul>'
             f'<a class="pd-link" href="./{page}" target="_self">Open {esc(tab)} {icon("arrow-right")}</a></div>'
             f'<div class="pd-mock">{preview}</div></div>'
         )
@@ -333,7 +357,12 @@ STYLES = FONT_IMPORT + '''
     --pd-ink: #192f2a; --pd-g: #00543f; --pd-g-hover: #10674e; --pd-m: #61746e; --pd-line: #e1e9e5;
     --pd-mint: #e1f4e9; --pd-deep: #073f32; --pd-gold: #f8d98b;
 }
-[data-testid="stMainBlockContainer"] { max-width: 1240px; }
+[data-testid="stMainBlockContainer"] { max-width: 1320px; padding-top: 3.5rem; }
+/* Narrower side gutters than Streamlit's 5rem: next to the sidebar they took about a third of a laptop screen.
+   Phones keep Streamlit's own 1rem. */
+@media (min-width: 768px) {
+    [data-testid="stMainBlockContainer"] { padding-left: 3rem; padding-right: 3rem; }
+}
 /* The home page has its own footer below */
 .footer { display: none !important; }
 
@@ -402,15 +431,15 @@ STYLES = FONT_IMPORT + '''
 .pd-supportlink .pd-svg { width: 16px; height: 16px; }
 
 /* ---- Sections ---- */
-.pd-block { padding-top: 58px; }
+.pd-block { padding-top: 44px; }
 .pd-home h2 {
-    margin: 11px 0 24px !important; color: var(--pd-ink) !important; font-size: clamp(25px, 3.1cqw, 38px);
+    margin: 10px 0 16px !important; color: var(--pd-ink) !important; font-size: clamp(25px, 3.1cqw, 38px);
     font-weight: 800; letter-spacing: -.045em; line-height: 1.18; text-wrap: balance;
 }
 .pd-home h3 { color: var(--pd-ink); font-size: 21px; font-weight: 800; letter-spacing: -.03em; line-height: 1.3; }
 
 .pd-switch {
-    display: flex; gap: 24px; overflow-x: auto; margin-bottom: 24px; border-bottom: 1px solid var(--pd-line);
+    display: flex; gap: 24px; overflow-x: auto; margin-bottom: 18px; border-bottom: 1px solid var(--pd-line);
 }
 .pd-switch button {
     min-height: 45px; padding: 0 0 12px !important; border-bottom: 3px solid transparent !important;
@@ -420,12 +449,23 @@ STYLES = FONT_IMPORT + '''
 .pd-switch button.is-on { color: var(--pd-g) !important; border-bottom-color: var(--pd-g) !important; }
 
 .pd-feature {
-    display: grid; grid-template-columns: .86fr 1.14fr; align-items: center; gap: 5%; padding: 34px;
+    display: grid; grid-template-columns: .86fr 1.14fr; align-items: start; gap: 5%; padding: 30px;
     background: #fff; border: 1px solid var(--pd-line); border-radius: 16px;
 }
 .pd-feature[hidden] { display: none; }
 .pd-feature h3 { margin-bottom: 10px !important; }
-.pd-feature p { margin: 6px 0 18px !important; }
+.pd-feature-copy { padding-top: 8px; }
+.pd-feature p { margin: 6px 0 14px !important; }
+.pd-home .pd-points { display: grid; gap: 8px; margin: 0 0 14px !important; padding: 0 !important; list-style: none; }
+.pd-points li {
+    position: relative; margin: 0 !important; padding-left: 22px; color: #3c5148; font-size: 13.5px; line-height: 1.5;
+}
+.pd-points li::before {
+    content: ''; position: absolute; left: 2px; top: .5em; width: 8px; height: 8px; border-radius: 50%;
+    background: #bfe3cf; box-shadow: inset 0 0 0 2px #2b8a62;
+}
+.pd-dark .pd-points li { color: #e2efe9; }
+.pd-dark .pd-points li::before { background: #2c6a55; box-shadow: inset 0 0 0 2px var(--pd-gold); }
 .pd-mock {
     min-width: 0; padding: 14px; border: 1px solid #dae9df; border-radius: 12px; background: #f4f9f5; font-size: 13px;
 }
@@ -475,7 +515,7 @@ STYLES = FONT_IMPORT + '''
 }
 
 /* ---- Dark supporter block ---- */
-.pd-dark { margin-top: 60px; overflow: hidden; border-radius: 18px; background: var(--pd-deep); color: #fff; }
+.pd-dark { margin-top: 44px; overflow: hidden; border-radius: 18px; background: var(--pd-deep); color: #fff; }
 .pd-dhead { position: relative; isolation: isolate; padding: 40px 4% 30px; }
 .pd-dhead-art { position: absolute; right: 0; bottom: 0; z-index: -1; width: 49%; height: 100%; }
 .pd-dark .pd-over, .pd-dark .pd-link { color: var(--pd-gold) !important; }
@@ -558,7 +598,7 @@ STYLES = FONT_IMPORT + '''
 .pd-questions details p { margin: 0 0 16px !important; }
 
 /* ---- Footer ---- */
-.pd-end { margin-top: 54px; padding-top: 26px; border-top: 1px solid #d5e4db; }
+.pd-end { margin-top: 44px; padding-top: 26px; border-top: 1px solid #d5e4db; }
 .pd-end-row { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; font-size: 12px; }
 .pd-end-row img { width: 148px; margin-right: auto; }
 .pd-end-row a { display: inline-flex; align-items: center; gap: 6px; font-weight: 650; }
@@ -567,19 +607,21 @@ STYLES = FONT_IMPORT + '''
 .pd-end p { margin-top: 20px !important; font-size: 12px; }
 
 @container (max-width: 1150px) {
-    .pd-twocol { grid-template-columns: 1fr; gap: 10px; }
+    .pd-twocol { grid-template-columns: 1fr 1.9fr; gap: 4%; }
     .pd-plan { padding: 17px; }
     .pd-feature { padding: 24px; }
     .pd-switch { gap: 16px; }
     .pd-hero p { max-width: 56%; }
 }
 @container (max-width: 760px) {
+    .pd-twocol { grid-template-columns: 1fr; gap: 10px; }
     .pd-feature, .pd-plans { grid-template-columns: 1fr; gap: 18px; }
-    .pd-block { padding-top: 40px; }
+    .pd-feature-copy { padding-top: 0; }
+    .pd-block { padding-top: 36px; }
     .pd-feature { padding: 18px; }
     .pd-mock { padding: 10px; }
     .pd-switch { font-size: 12px; }
-    .pd-dark { margin-top: 40px; }
+    .pd-dark { margin-top: 36px; }
     .pd-dhead { padding: 24px 18px 125px; }
     .pd-dhead-art { width: 100%; height: 159px; }
     .pd-dark h2, .pd-dhead p { max-width: 100%; }
