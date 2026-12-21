@@ -1,14 +1,21 @@
 import html
+import json
+from pathlib import Path
+from urllib.parse import quote
 
 import streamlit as st
 
+from harvest.page_ui import FONT_IMPORT
 from harvest.premium import BENEFITS, BMC_URL, TIERS, TRAKTEER_URL, WHY, current_email, is_premium
 
 
-# Served by Streamlit static serving (static/home/), so the browser can cache
-# and lazy-load them instead of receiving inline base64 on every rerun.
-# Regenerate from asset/home/*.png as WebP at 1600px wide when screenshots change.
+# Served by Streamlit static serving (static/home/), so the browser can cache them and the clips load only when
+# their tab is open on screen. The two SVG illustrations and the wordmark come from the v2 redesign; the page clips
+# (clip_*.mp4 with a WebP poster each) are recorded from the real pages by scripts/record_home_clips.js, which also
+# writes their lengths to clips.json.
 STATIC_HOME = 'app/static/home'
+# Read from the app's working directory, the repository root, like the app's other data files
+CLIPS_MANIFEST = Path('static/home/clips.json')
 
 
 if 'porto_file' not in st.session_state:
@@ -17,2207 +24,868 @@ if 'history_file' not in st.session_state:
     st.session_state['history_file'] = 'EMPTY'
 
 
-logo = f'{STATIC_HOME}/favicon.webp'
-portfolio_preview = f'{STATIC_HOME}/portfolio_table.webp'
-ranking_preview = f'{STATIC_HOME}/screener_table.webp'
-calendar_preview = f'{STATIC_HOME}/dividend_monthly_calendar.webp'
-compounding_preview = f'{STATIC_HOME}/compounding_simulator.webp'
-market_preview = f'{STATIC_HOME}/heatmap_1d_price_return.webp'
-comparison_preview = f'{STATIC_HOME}/stock_comparison_scatterplot.webp'
-timing_preview = f'{STATIC_HOME}/best_timing_best_time_to_buy.webp'
-# Dividend Play walkthrough (Today cards -> See evidence), a muted loop played only while on screen.
-# The WebP is the poster and the still shown when the visitor asks for reduced motion.
-trade_demo_poster = f'{STATIC_HOME}/dividend_play_demo.webp'
-trade_demo_webm = f'{STATIC_HOME}/dividend_play_demo.webm'
-trade_demo_mp4 = f'{STATIC_HOME}/dividend_play_demo.mp4'
+wordmark = f'{STATIC_HOME}/logo-wordmark.svg'
+rice_fields = f'{STATIC_HOME}/rice-fields.svg'
+golden_harvest = f'{STATIC_HOME}/golden-harvest.svg'
 
 
-# Supporter copy and prices come from harvest.premium, so the homepage pitch says
-# the same thing as the paywall on the trading pages.
-def _support_tiers() -> str:
-    monthly = TIERS[0]['min_idr']
-    rows = []
-    for tier in TIERS:
-        months = max(1, round(tier['days'] / 30.5))
-        saving = 1 - tier['min_idr'] / months / monthly
-        note = f'save {saving:.0%}' if saving > 0.005 else 'no auto-renew'
-        best = ' pd-tier-best' if tier is TIERS[-1] and saving > 0.005 else ''
-        rows.append(
-            f'<div class="pd-tier{best}"><span class="pd-tier-name">{html.escape(tier["name"])}</span>'
-            f'<strong>{html.escape(tier["price"])}</strong>'
-            f'<span class="pd-tier-note">{html.escape(tier["duration"])} · {html.escape(note)}</span></div>'
-        )
-    return ''.join(rows)
+def esc(value) -> str:
+    return html.escape('' if value is None else str(value), quote=True)
 
 
-def _support_panel(supporter: bool) -> str:
-    if supporter:
-        return (
-            '<section class="pd-support pd-support-thanks" id="pd-support" aria-labelledby="pd-support-title">'
-            '<div class="pd-support-copy">'
-            '<span class="pd-support-eyebrow">Supporter access active</span>'
-            '<h2 id="pd-support-title">Thank you for keeping Panen Dividen running.</h2>'
-            '<p>Every signal, the evidence for any stock, the research Lab and your trade journal are open to you. '
-            'Tonight\'s picks are waiting in My Trades.</p>'
-            '<div class="pd-actions"><a class="pd-button pd-button-primary" href="./my_trades" target="_self">'
-            'Open My Trades <span aria-hidden="true">→</span></a></div>'
-            '</div></section>'
-        )
-    perks = ''.join(f'<li>{html.escape(b)}</li>' for b in BENEFITS)
-    return (
-        '<section class="pd-support" id="pd-support" aria-labelledby="pd-support-title">'
-        '<div class="pd-support-copy">'
-        '<span class="pd-support-eyebrow">Become a supporter</span>'
-        '<h2 id="pd-support-title">Unlock every signal for less than a coffee a week.</h2>'
-        f'<p>{html.escape(WHY)}</p>'
-        f'<ul class="pd-support-perks">{perks}</ul>'
-        '</div>'
-        '<div class="pd-support-offer">'
-        f'<div class="pd-tiers">{_support_tiers()}</div>'
-        '<ol class="pd-support-steps">'
-        '<li>Log in with Google on any trading page.</li>'
-        '<li>Donate on Trakteer or Buy Me a Coffee with that same email.</li>'
-        '<li>Access unlocks within minutes, on every device you log in from.</li>'
-        '</ol>'
-        '<div class="pd-actions">'
-        f'<a class="pd-button pd-button-primary" href="{TRAKTEER_URL}" target="_blank" rel="noreferrer">'
-        'Support on Trakteer <span aria-hidden="true">→</span></a>'
-        f'<a class="pd-button pd-button-secondary" href="{BMC_URL}" target="_blank" rel="noreferrer">'
-        'Buy Me a Coffee</a>'
-        '</div>'
-        '</div></section>'
-    )
+# Lucide icons (ISC licence), the set the v2 redesign uses, drawn inline so they take the text colour.
+_ICON_PATHS = {
+    'sprout': ['M14 9.536V7a4 4 0 0 1 4-4h1.5a.5.5 0 0 1 .5.5V5a4 4 0 0 1-4 4 4 4 0 0 0-4 4c0 2 1 3 1 5a5 5 0 0 1-1 3',
+               'M4 9a5 5 0 0 1 8 4 5 5 0 0 1-8-4', 'M5 21h14'],
+    'wheat': ['M2 22 16 8', 'M3.47 12.53 5 11l1.53 1.53a3.5 3.5 0 0 1 0 4.94L5 19l-1.53-1.53a3.5 3.5 0 0 1 0-4.94',
+              'M7.47 8.53 9 7l1.53 1.53a3.5 3.5 0 0 1 0 4.94L9 15l-1.53-1.53a3.5 3.5 0 0 1 0-4.94',
+              'M11.47 4.53 13 3l1.53 1.53a3.5 3.5 0 0 1 0 4.94L13 11l-1.53-1.53a3.5 3.5 0 0 1 0-4.94',
+              'M20 2h2v2a4 4 0 0 1-4 4h-2V6a4 4 0 0 1 4-4',
+              'M11.47 17.47 13 19l-1.53 1.53a3.5 3.5 0 0 1-4.94 0L5 19l1.53-1.53a3.5 3.5 0 0 1 4.94 0',
+              'M15.47 13.47 17 15l-1.53 1.53a3.5 3.5 0 0 1-4.94 0L9 15l1.53-1.53a3.5 3.5 0 0 1 4.94 0',
+              'M19.47 9.47 21 11l-1.53 1.53a3.5 3.5 0 0 1-4.94 0L13 11l1.53-1.53a3.5 3.5 0 0 1 4.94 0'],
+    'chart': ['M12 16v5', 'M16 14.639V21', 'M20 10.656V21',
+              'm22 3-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15', 'M4 18.463V21', 'M8 14.656V21'],
+    'arrow-right': ['M5 12h14', 'm12 5 7 7-7 7'],
+    'arrow-down': ['M12 5v14', 'm19 12-7 7-7-7'],
+    'arrow-up': ['m5 12 7-7 7 7', 'M12 19V5'],
+    'arrow-up-right': ['M7 7h10v10', 'M7 17 17 7'],
+    'check': ['M20 6 9 17l-5-5'],
+    'x': ['M18 6 6 18', 'm6 6 12 12'],
+}
 
 
-supporter = is_premium(current_email())
-support_panel = _support_panel(supporter)
-support_pill = (
-    '' if supporter else
-    '<a class="pd-support-pill" href="#pd-support">Become a supporter</a>'
+# st.html's sanitizer removes inline <svg>, so each icon is a span masked by its SVG (a data URL in the
+# stylesheet) and filled with the text colour.
+def _icon_mask(name: str) -> str:
+    paths = ''.join(f'<path d="{d}"/>' for d in _ICON_PATHS[name])
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" '
+           f'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{paths}</svg>')
+    return f'url("data:image/svg+xml,{quote(svg)}")'
+
+
+ICON_STYLES = (
+    '.pd-svg { display: inline-block; vertical-align: -0.15em; background-color: currentColor; '
+    '-webkit-mask: var(--pd-ico) center / contain no-repeat; mask: var(--pd-ico) center / contain no-repeat; }\n'
+    + ''.join(f'.pd-ico-{name} {{ --pd-ico: {_icon_mask(name)}; }}\n' for name in _ICON_PATHS)
 )
 
 
+def icon(name: str, label: str | None = None) -> str:
+    a11y = f'role="img" aria-label="{esc(label)}"' if label else 'aria-hidden="true"'
+    return f'<span class="pd-svg pd-ico-{name}" {a11y}></span>'
+
+
+def _clip_lengths() -> dict:
+    try:
+        return {name: float(info['duration']) for name, info in json.loads(CLIPS_MANIFEST.read_text()).items()}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+CLIP_SECONDS = _clip_lengths()
+DEFAULT_CLIP_SECONDS = 8.0
+
+
+def clip(name: str, label: str, caption: str = '', sources=None, poster: str = '') -> str:
+    """A muted page clip that loops while its tab is open on screen (see the script below), with a pause button.
+
+    The poster is the clip's first frame, and stays as a still for visitors who ask for reduced motion.
+    """
+    sources = sources or [(f'{STATIC_HOME}/clip_{name}.mp4', 'video/mp4')]
+    poster = poster or f'{STATIC_HOME}/clip_{name}.webp'
+    source_tags = ''.join(f'<source src="{src}" type="{kind}">' for src, kind in sources)
+    figcaption = f'<figcaption>{esc(caption)}</figcaption>' if caption else ''
+    return (
+        f'<figure class="pd-clip"><div class="pd-clip-frame">'
+        f'<video muted loop playsinline preload="none" poster="{poster}" aria-label="{esc(label)}">{source_tags}</video>'
+        f'<button class="pd-clip-toggle" type="button" hidden>Pause</button></div>{figcaption}</figure>'
+    )
+
+
+SUPPORTER_VIEW = 'Supporter view. Free visitors see the top pick.'
+
+# (tab, title, description, page, clip name, preview markup)
+FEATURES = {
+    'research': [
+        ('Screener', 'Find consistent dividend payers.',
+         'Rank stocks by a Balanced, Income, Growth or Potential score, narrow the list with Syariah and ownership '
+         'filters, then open any stock for its dividends, financials, valuation, intrinsic value and buy timing.',
+         'stock_picker', 'screener',
+         clip('screener', 'The Screener ranking table, scrolled and hovered row by row')),
+        ('Calendar', 'Plan around dividend dates.',
+         'See a full year of ex-dates at a glance, zoom into a single month, or list each month\'s payers by yield, '
+         'for JKSE or the S&P 500. Share the Full Year view as an image.',
+         'calendar', 'calendar',
+         clip('calendar', 'The Dividend Calendar switching between the full year, a single month and the month tables')),
+        ('Portfolio', 'How close are you to your income goal?',
+         'See annual dividend income, yield on cost, sectors and progress toward your target in one place, '
+         'saved to your account when you log in.',
+         'porto_overview', 'portfolio',
+         clip('portfolio', 'A sample portfolio loaded into Portfolio Analytics, then scrolled through its charts')),
+        ('Simulator', 'See what reinvesting could change.',
+         'Simulate a fixed yield, a single stock or a whole portfolio, with and without reinvesting the dividends.',
+         'simulator', 'simulator',
+         clip('simulator', 'The Compounding Simulator growing a fixed-yield projection year by year')),
+    ],
+    'market': [
+        ('Heatmap', 'See which sectors are moving.',
+         'Scan returns by sector, industry and market cap for JKSE and the S&P 500, plus world indices and '
+         'currencies against the rupiah.',
+         'market_watch', 'heatmap',
+         clip('heatmap', 'The Market Heatmap, hovering over sectors and stocks')),
+        ('Comparison', 'Look past the headline yield.',
+         'Compare up to five stocks on income, quality, growth and total return over the same period, '
+         'or start from a preset group such as the big banks.',
+         'stock_comparison', 'comparison',
+         clip('comparison', 'Stock Comparison loading a preset group, then its scatter and history views')),
+        ('Timing', 'Study the days around an ex-date.',
+         'Compare historical price patterns before and after dividends, and how long the price took to recover. '
+         'A pattern is not a guaranteed entry point.',
+         'best_timing', 'timing',
+         clip('timing', 'Dividend Timing charts of seasonality and the days around the ex-date')),
+    ],
+    'trade': [
+        ('Dividend Play', 'Check the entry window.',
+         'Buy a dividend payer on a dip ahead of its ex-date, then sell into the run-up. Every past ex-date is one '
+         'trade. Free access includes the top entry window and the full evidence for BBRI.',
+         'dividend_play', 'dividend_play',
+         # The original walkthrough: Today's entry window cards, then one stock's evidence. It is not made by the
+         # clip recorder, so its length (9.6s) was added to clips.json by hand.
+         clip('dividend_play', 'Dividend Play walkthrough: the entry window cards for tonight, then the backtest '
+              'evidence for one stock',
+              'Supporter view. Free visitors see the top window and the evidence for BBRI.',
+              sources=[(f'{STATIC_HOME}/dividend_play_demo.webm', 'video/webm'),
+                       (f'{STATIC_HOME}/dividend_play_demo.mp4', 'video/mp4')],
+              poster=f'{STATIC_HOME}/dividend_play_demo.webp')),
+        ('Swing Play', 'Review next-session setups.',
+         'Short swings on liquid IDX stocks, confirmed at the close and bought in the next session. Everyone sees the '
+         'top plan; supporters see every plan, the evidence for any stock and the research Lab.',
+         'day_trading', 'swing',
+         clip('swing', 'Swing Play\'s plans for the next session, scrolled', SUPPORTER_VIEW)),
+        ('Value Play', 'Find growth at a discount.',
+         'Profitable IDX businesses whose P/E and P/S sit below their own history while revenue and earnings keep '
+         'growing. Supporters see every candidate and can test the screen in the Lab.',
+         'backtester', 'value',
+         clip('value', 'Value Play\'s growth-at-a-discount candidates, scrolled', SUPPORTER_VIEW)),
+        ('My Trades', 'Keep track of the trades you take.',
+         'Tonight\'s signals from every tool and the dates coming up, in one place. Supporters log trades, track '
+         'sell-by dates and get Telegram reminders.',
+         'my_trades', 'mytrades',
+         clip('mytrades', 'My Trades: tonight\'s signals from every tool and the dates coming up, scrolled',
+              SUPPORTER_VIEW)),
+    ],
+}
+
+
+def feature_box(group: str, auto: bool = False) -> str:
+    """Tabs over one card per tool, each with its page clip. ``auto`` moves to the next tab on its own (see the
+    script below): a bar under the open tab fills over the length of its clip, and a tab the visitor picks starts
+    the wait over from there."""
+    tabs, panels = [], []
+    for i, (tab, title, desc, page, clip_name, preview) in enumerate(FEATURES[group]):
+        on = i == 0
+        cls = ' class="is-on"' if on else ''
+        progress = ''
+        if auto:
+            seconds = CLIP_SECONDS.get(clip_name, DEFAULT_CLIP_SECONDS)
+            progress = f'<i class="pd-tab-progress" aria-hidden="true" style="--pd-tab-s:{seconds:.1f}s"></i>'
+        tabs.append(f'<button type="button" data-tab="{i}" aria-pressed="{str(on).lower()}"{cls}>'
+                    f'{esc(tab)}{progress}</button>')
+        panels.append(
+            f'<div class="pd-feature" data-panel="{i}"{"" if on else " hidden"}>'
+            f'<div class="pd-feature-copy"><h3>{esc(title)}</h3><p>{esc(desc)}</p>'
+            f'<a class="pd-link" href="./{page}" target="_self">Open {esc(tab)} {icon("arrow-right")}</a></div>'
+            f'<div class="pd-mock">{preview}</div></div>'
+        )
+    # The bar waits until the open tab's clip is actually playing (the script clears is-buffering)
+    auto_attr = ' data-auto="on"' if auto else ''
+    buffering = ' is-buffering' if auto else ''
+    return (f'<div class="pd-switchbox{buffering}" data-group="{group}"{auto_attr}><div class="pd-switch" role="group" '
+            f'aria-label="Choose a tool">{"".join(tabs)}</div>{"".join(panels)}</div>')
+
+
+def rupiah(amount: float) -> str:
+    return 'Rp' + f'{round(amount):,}'.replace(',', '.')
+
+
+# Free vs supporter, as the paywall on the trading pages describes it: the free tools by group, then what
+# supporting adds
+MATRIX = [
+    ('Dividend & market tools', True, True),
+    ('Dividend, Swing & Value Play', 'Top pick', 'Every pick'),
+    ('Evidence & backtests', 'BBRI only', 'Any stock'),
+    ('Research Lab', False, True),
+    ('My Trades', 'Signals & dates', '+ journal & alerts'),
+    ('No ads', True, True),
+]
+
+
+def _cell(value) -> str:
+    if value is True:
+        return icon('check', 'Included')
+    if value is False:
+        return '<span aria-label="Not included">—</span>'
+    return esc(value)
+
+
+matrix_rows = ''.join(f'<tr><th scope="row">{esc(name)}</th><td>{_cell(free)}</td><td>{_cell(paid)}</td></tr>'
+                      for name, free, paid in MATRIX)
+
+STEPS = (
+    '<li>Log in with Google on any trading page.</li>'
+    '<li>Donate the amount on Trakteer or Buy Me a Coffee with that same email.</li>'
+    '<li>Access unlocks within minutes, on every device you log in from.</li>'
+)
+
+
+# Supporter prices come from harvest.donations (via harvest.premium), so the homepage says the same thing as the
+# paywall on the trading pages.
+def _plans() -> tuple[str, str]:
+    monthly = TIERS[0]['min_idr']
+    cards, dialogs = [], []
+    for i, tier in enumerate(TIERS):
+        months = max(1, round(tier['days'] / 30.5))
+        saving = 1 - tier['min_idr'] / months / monthly
+        best = tier is TIERS[-1] and saving > 0.005
+        ribbon = ''
+        if best:
+            ribbon = f'<span class="pd-ribbon">Best value · {saving:.0%} off</span>'
+        elif saving > 0.005:
+            ribbon = f'<span class="pd-ribbon">Save {saving:.0%}</span>'
+        name, price = tier['name'], rupiah(tier['min_idr'])
+        button = 'pd-btn-primary' if best else 'pd-btn-outline'
+        cards.append(
+            f'<div class="pd-plan{" pd-plan-best" if best else ""}"><h3>{esc(name)}</h3><strong>{price}</strong>'
+            f'<p>{esc(tier["duration"])} · {rupiah(tier["min_idr"] / months)}/month</p>'
+            f'<div class="pd-ribbon-slot">{ribbon}</div>'
+            f'<button type="button" class="pd-btn {button}" data-dialog-open="pd-plan-{i}">'
+            f'Choose {esc(name.lower())} {icon("arrow-right")}</button></div>'
+        )
+        dialogs.append(
+            f'<dialog class="pd-dialog" id="pd-plan-{i}" aria-labelledby="pd-plan-{i}-title">'
+            f'<div class="pd-dialog-hd"><h3 id="pd-plan-{i}-title">{esc(name)} · {price}</h3>'
+            f'<button type="button" class="pd-dialog-x" data-dialog-close aria-label="Close">{icon("x")}</button></div>'
+            f'<p>{esc(tier["duration"])} of supporter access. One payment, no automatic renewal.</p>'
+            f'<ol>{STEPS}</ol>'
+            f'<a class="pd-btn pd-btn-primary" href="{TRAKTEER_URL}" target="_blank" rel="noreferrer">'
+            f'Support on Trakteer {icon("arrow-up-right")}</a>'
+            f'<a class="pd-btn pd-btn-outline" href="{BMC_URL}" target="_blank" rel="noreferrer">'
+            f'Buy Me a Coffee {icon("arrow-up-right")}</a>'
+            f'</dialog>'
+        )
+    return ''.join(cards), ''.join(dialogs)
+
+
+FAQ = [
+    ('Can I use Panen Dividen for free?',
+     'Yes. The dividend and market tools are free, with no ads, and every trading tool shows its top signal.'),
+    ('What does supporter access include?', ' '.join(f'{b}.' for b in BENEFITS)),
+    ('How do I activate access?',
+     'Log in with Google on any trading page, then donate on Trakteer or Buy Me a Coffee with that same email. '
+     'Access unlocks within minutes.'),
+    ('Will my plan renew automatically?', 'No. Each donation covers one fixed period.'),
+    ('Can I use multiple devices?', 'Yes. Log in with the same Google account on each device.'),
+    ('How are setups tested?',
+     'Each tool backtests its rules on IDX history, holds out the latest trades, and only publishes setups that pass. '
+     'Dividend Play counts every past ex-date as one trade, and Swing Play tests its setups on the stocks that were '
+     'tradable at the time.'),
+    ('Are returns guaranteed?',
+     'No. Backtests describe the past. Future returns can differ, and trades can lose money. '
+     'Panen Dividen is not investment advice.'),
+]
+faq_items = ''.join(f'<details><summary>{esc(q)}</summary><p>{esc(a)}</p></details>' for q, a in FAQ)
+
+
+supporter = is_premium(current_email())
+plan_cards, plan_dialogs = _plans()
+
+if supporter:
+    hero_support = ''
+    dark_action = (f'<a class="pd-btn pd-btn-gold" href="./my_trades" target="_self">Open My Trades '
+                   f'{icon("arrow-right")}</a>')
+    dark_over, dark_title = 'Supporter access active', 'Thank you for keeping Panen Dividen running.'
+    dark_text = ('Every signal, the evidence for any stock, the research Lab and your trade journal are open to you. '
+                 'Tonight\'s picks are waiting in My Trades.')
+    plans_section = ''
+else:
+    hero_support = f'<a class="pd-supportlink" href="#pd-plans">{icon("wheat")} Become a supporter</a>'
+    dark_action = f'<a class="pd-btn pd-btn-gold" href="#pd-plans">See plans {icon("arrow-down")}</a>'
+    dark_over, dark_title = 'Panen Dividen supporter', 'Go beyond the top signal.'
+    dark_text = ('See every setup, check the historical evidence for any stock and keep a journal of the trades '
+                 'you take. ' + WHY)
+    plans_section = f'''
+        <section class="pd-block" id="pd-plans" aria-labelledby="pd-plans-title">
+            <div class="pd-over">{icon('wheat')} Supporter plans</div>
+            <h2 id="pd-plans-title">Choose how long you'd like access.</h2>
+            <div class="pd-plans">{plan_cards}</div>
+            <div class="pd-notes">One-time payment · No automatic renewal · Access across devices with the same Google account</div>
+            {plan_dialogs}
+        </section>
+    '''
+
+
+# Laid out after the v2 redesign (PanenDividen-redesign-v2): a mint hero over the rice-fields illustration,
+# tabbed research sections, a dark supporter block over the golden-harvest one, then access, plans and FAQ.
+# Manrope stays, like every other page of the app. A plain string, so the CSS needs no doubled braces.
+STYLES = FONT_IMPORT + '''
+:root {
+    --pd-ink: #192f2a; --pd-g: #00543f; --pd-g-hover: #10674e; --pd-m: #61746e; --pd-line: #e1e9e5;
+    --pd-mint: #e1f4e9; --pd-deep: #073f32; --pd-gold: #f8d98b;
+}
+[data-testid="stMainBlockContainer"] { max-width: 1240px; }
+/* The home page has its own footer below */
+.footer { display: none !important; }
+
+.pd-home, .pd-home *, .pd-home *::before, .pd-home *::after { box-sizing: border-box; }
+.pd-home {
+    container-type: inline-size; color: var(--pd-ink); font-family: 'Manrope', system-ui, sans-serif;
+    font-size: 14px; line-height: 1.6; font-variant-numeric: tabular-nums;
+}
+.pd-home h1, .pd-home h2, .pd-home h3, .pd-home h4, .pd-home p, .pd-home ol, .pd-home figure { margin: 0; padding: 0; }
+.pd-home p { color: #566c64; }
+.pd-home a { color: inherit; text-decoration: none !important; }
+.pd-home [id] { scroll-margin-top: 4.5rem; }
+.pd-home button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.pd-home :is(a, button, summary, input):focus-visible { outline: 3px solid #86cda9; outline-offset: 2px; }
+.pd-svg { width: 18px; height: 18px; flex: none; }
+
+/* Small uppercase label above a heading */
+.pd-over {
+    display: flex; align-items: center; gap: 8px; color: #267458; font-size: 10px; font-weight: 800;
+    letter-spacing: 1.4px; text-transform: uppercase;
+}
+.pd-over .pd-svg { width: 16px; height: 16px; }
+
+.pd-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 44px; padding: 0 19px;
+    border: 1px solid transparent; border-radius: 9px; font-size: 13px; font-weight: 700; width: fit-content;
+    transition: background-color 150ms ease, color 150ms ease;
+}
+.pd-btn .pd-svg { width: 16px; height: 16px; }
+.pd-home .pd-btn-primary { background: var(--pd-g); border-color: var(--pd-g); color: #fff !important; }
+.pd-home .pd-btn-primary:hover { background: var(--pd-g-hover); }
+.pd-home .pd-btn-outline { background: #fff; border-color: #d8e3dd; color: var(--pd-ink) !important; }
+.pd-home .pd-btn-outline:hover { background: #f2f8f4; color: #128055 !important; }
+.pd-home .pd-btn-gold { background: var(--pd-gold); color: #183e2d !important; font-weight: 800; }
+.pd-home .pd-btn-gold:hover { background: #fff0be; }
+
+.pd-link {
+    display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--pd-g) !important;
+    font-size: 13px; font-weight: 700; width: fit-content;
+}
+.pd-link .pd-svg { width: 14px; height: 14px; transition: transform 160ms ease; }
+.pd-link:hover .pd-svg { transform: translateX(3px); }
+
+/* ---- Wordmark above the hero ---- */
+.pd-top { display: flex; align-items: center; margin-bottom: 18px; }
+.pd-top img { display: block; width: 178px; height: auto; }
+
+/* ---- Hero ---- */
+.pd-hero {
+    position: relative; isolation: isolate; overflow: hidden; padding: 36px 4%; border-radius: 18px;
+    background: var(--pd-mint);
+}
+.pd-hero-art { position: absolute; right: 0; bottom: 0; z-index: -1; width: 60%; height: 100%; }
+.pd-hero h1 {
+    margin: 14px 0 !important; color: #063e32 !important; font-size: clamp(32px, 3.9cqw, 52px); font-weight: 800;
+    letter-spacing: -.045em; line-height: 1.12;
+}
+.pd-hero h1 span { color: #237956; }
+.pd-hero p { max-width: 48%; margin: 7px 0 20px !important; line-height: 1.65; }
+.pd-hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.pd-home .pd-supportlink {
+    display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-radius: 9px;
+    background: #fff3d5; color: #755319 !important; font-size: 12.5px; font-weight: 700;
+}
+.pd-home .pd-supportlink:hover { background: #ffeab8; }
+.pd-supportlink .pd-svg { width: 16px; height: 16px; }
+
+/* ---- Sections ---- */
+.pd-block { padding-top: 58px; }
+.pd-home h2 {
+    margin: 11px 0 24px !important; color: var(--pd-ink) !important; font-size: clamp(25px, 3.1cqw, 38px);
+    font-weight: 800; letter-spacing: -.045em; line-height: 1.18; text-wrap: balance;
+}
+.pd-home h3 { color: var(--pd-ink); font-size: 21px; font-weight: 800; letter-spacing: -.03em; line-height: 1.3; }
+
+.pd-switch {
+    display: flex; gap: 24px; overflow-x: auto; margin-bottom: 24px; border-bottom: 1px solid var(--pd-line);
+}
+.pd-switch button {
+    min-height: 45px; padding: 0 0 12px !important; border-bottom: 3px solid transparent !important;
+    color: var(--pd-m) !important; font-size: 13.5px; font-weight: 700; white-space: nowrap;
+}
+.pd-switch button:hover { color: #128055 !important; }
+.pd-switch button.is-on { color: var(--pd-g) !important; border-bottom-color: var(--pd-g) !important; }
+
+.pd-feature {
+    display: grid; grid-template-columns: .86fr 1.14fr; align-items: center; gap: 5%; padding: 34px;
+    background: #fff; border: 1px solid var(--pd-line); border-radius: 16px;
+}
+.pd-feature[hidden] { display: none; }
+.pd-feature h3 { margin-bottom: 10px !important; }
+.pd-feature p { margin: 6px 0 18px !important; }
+.pd-mock {
+    min-width: 0; padding: 14px; border: 1px solid #dae9df; border-radius: 12px; background: #f4f9f5; font-size: 13px;
+}
+
+/* Page clips: the real page, filmed at 1280x800, so every card keeps the same 16:10 frame and switching tabs
+   does not move the page */
+.pd-clip-frame {
+    position: relative; overflow: hidden; border: 1px solid #dae9df; border-radius: 9px; background: #eff1ef;
+}
+.pd-clip video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; }
+.pd-clip-toggle {
+    position: absolute; right: .6rem; bottom: .6rem; padding: .3rem .7rem !important; border-radius: 99px;
+    background: rgba(5, 45, 34, .78) !important; color: #fff !important; font-size: 11.5px; font-weight: 700;
+    opacity: 0; transition: opacity 160ms ease;
+}
+.pd-clip-frame:hover .pd-clip-toggle, .pd-clip-toggle:focus-visible, .pd-clip-toggle.is-paused { opacity: 1; }
+.pd-clip figcaption { margin-top: 9px; color: #62766e; font-size: 11px; }
+
+/* Auto-rotating tabs: a bar fills under the open tab over the length of its clip, and when it is full the script
+   opens the next one. It waits while the clip is still loading, while the cards are off screen, while the card
+   itself is hovered (not the tab row, so a clicked tab carries on) and while something inside has keyboard focus.
+   Clicking a tab opens it with a fresh bar. */
+.pd-switch button { position: relative; }
+.pd-tab-progress {
+    position: absolute; left: 0; right: 0; bottom: -3px; height: 3px; background: var(--pd-g);
+    transform: scaleX(0); transform-origin: left center; pointer-events: none;
+}
+.pd-switchbox[data-auto="on"] .pd-switch button.is-on { border-bottom-color: #cfe3d8 !important; }
+.pd-switchbox[data-auto="on"] .is-on .pd-tab-progress {
+    animation: pd-tab-progress var(--pd-tab-s, 8s) linear forwards;
+}
+.pd-switchbox[data-auto="on"]:not(.is-visible) .pd-tab-progress,
+.pd-switchbox[data-auto="on"].is-buffering .pd-tab-progress,
+.pd-switchbox[data-auto="on"]:has(.pd-feature:hover, :focus-visible) .pd-tab-progress { animation-play-state: paused; }
+@keyframes pd-tab-progress { to { transform: scaleX(1); } }
+
+/* A card fades in when its tab opens */
+.pd-feature.is-entering { animation: pd-card-in 420ms cubic-bezier(.22, 1, .36, 1) both; }
+@keyframes pd-card-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+/* No rotation and no motion for visitors who ask for less: without the bar's animation nothing advances, and the
+   clips keep their poster (the script does not play them) */
+@media (prefers-reduced-motion: reduce) {
+    .pd-tab-progress { display: none; }
+    .pd-switchbox[data-auto="on"] .pd-switch button.is-on { border-bottom-color: var(--pd-g) !important; }
+    .pd-feature.is-entering { animation: none; }
+}
+
+/* ---- Dark supporter block ---- */
+.pd-dark { margin-top: 60px; overflow: hidden; border-radius: 18px; background: var(--pd-deep); color: #fff; }
+.pd-dhead { position: relative; isolation: isolate; padding: 40px 4% 30px; }
+.pd-dhead-art { position: absolute; right: 0; bottom: 0; z-index: -1; width: 49%; height: 100%; }
+.pd-dark .pd-over, .pd-dark .pd-link { color: var(--pd-gold) !important; }
+.pd-dark h2 { max-width: 63%; margin-bottom: 16px !important; color: #fff !important; }
+.pd-dark h3 { color: #fff; }
+.pd-dhead p { max-width: 54%; margin: 6px 0 18px !important; color: #d4e9df; }
+.pd-darktools { padding: 26px 4% 32px; border-top: 1px solid #386454; }
+.pd-dark .pd-switch { border-color: #416c5c; }
+.pd-dark .pd-switch button { color: #c6ded4 !important; }
+.pd-dark .pd-switch button.is-on { color: var(--pd-gold) !important; border-bottom-color: var(--pd-gold) !important; }
+/* The rotating bar in gold over a faint track, as the open tab's underline is gold here */
+.pd-dark .pd-tab-progress { background: var(--pd-gold); }
+.pd-dark .pd-switchbox[data-auto="on"] .pd-switch button.is-on { border-bottom-color: #41705e !important; }
+@media (prefers-reduced-motion: reduce) {
+    .pd-dark .pd-switchbox[data-auto="on"] .pd-switch button.is-on { border-bottom-color: var(--pd-gold) !important; }
+}
+.pd-dark .pd-feature { padding: 0; background: none; border: 0; }
+.pd-dark .pd-feature p { color: #c6ded4; }
+.pd-dark .pd-mock { background: #154f3e; border-color: #41705e; color: #f9fbf8; }
+.pd-dark .pd-clip-frame { border-color: #41705e; }
+.pd-dark .pd-clip figcaption { color: var(--pd-gold); }
+
+/* ---- Access ---- */
+.pd-twocol { display: grid; grid-template-columns: 1fr 1.5fr; gap: 5%; align-items: start; }
+.pd-twocol p { margin: 6px 0 18px !important; }
+.pd-panel { overflow: hidden; min-width: 0; background: #fff; border: 1px solid var(--pd-line); border-radius: 15px; }
+.pd-compare table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.pd-compare th, .pd-compare td {
+    height: 48px; padding: 6px 14px; border: 0; border-top: 1px solid #ebf0ed; text-align: center; font-weight: 600;
+    line-height: 1.35;
+}
+.pd-compare thead th { height: 40px; border-top: 0; background: #f8faf9; color: var(--pd-m); font-size: 11px; }
+.pd-compare :is(th, td):first-child { width: 40%; padding-left: 22px; text-align: left; }
+.pd-compare tbody th[scope="row"] { color: #10251d; font-weight: 700; }
+.pd-compare td { width: 30%; color: #3c5148; }
+.pd-compare tr > :last-child { background: #e5f5e9; color: var(--pd-g); font-weight: 750; }
+.pd-compare .pd-svg { color: #187450; vertical-align: middle; }
+
+/* ---- Plans ---- */
+.pd-plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.pd-plan {
+    display: flex; flex-direction: column; padding: 24px; background: #fff; border: 1px solid var(--pd-line);
+    border-radius: 14px;
+}
+.pd-plan-best { background: #e3f4e9; border-color: #31815d; }
+.pd-plan h3 { margin-bottom: 8px !important; font-size: 17px; }
+.pd-plan strong { font-size: clamp(22px, 2.5cqw, 32px); font-weight: 800; letter-spacing: -1.1px; line-height: 1.25; }
+.pd-plan p { margin: 6px 0 12px !important; font-size: 13px; }
+.pd-ribbon-slot { min-height: 36px; }
+.pd-ribbon {
+    padding: 4px 8px; border-radius: 5px; background: #ffe4a5; color: #624112; font-size: 10px; font-weight: 800;
+}
+.pd-plan .pd-btn { width: 100%; margin-top: auto; padding: 0 6px; }
+.pd-notes { margin-top: 18px; color: #526b60; font-size: 13px; }
+
+.pd-dialog {
+    width: min(410px, 94vw); padding: 24px; border: 1px solid var(--pd-line); border-radius: 18px;
+    color: var(--pd-ink); font-family: 'Manrope', system-ui, sans-serif; font-size: 14px; line-height: 1.6;
+}
+.pd-dialog::backdrop { background: rgba(12, 40, 30, .4); }
+.pd-dialog[open] { display: flex; flex-direction: column; gap: 10px; }
+.pd-dialog-hd { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pd-dialog h3 { font-size: 18px; }
+.pd-dialog p { margin: 0 !important; font-size: 13px; }
+.pd-dialog ol { margin: 0 0 6px !important; padding-left: 20px !important; font-size: 13px; line-height: 1.7; }
+.pd-dialog ol li { margin: 0; }
+.pd-dialog .pd-btn { width: 100%; }
+.pd-dialog-x { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; color: var(--pd-m); }
+.pd-dialog-x:hover { background: #f2f8f4; }
+
+/* ---- FAQ ---- */
+.pd-questions details { border-top: 1px solid #d7e2db; }
+.pd-questions summary {
+    display: flex; justify-content: space-between; gap: 14px; padding: 16px 0; cursor: pointer;
+    font-weight: 700; list-style: none;
+}
+.pd-questions summary::-webkit-details-marker { display: none; }
+.pd-questions summary::after { content: '+'; color: var(--pd-g); }
+.pd-questions details[open] summary::after { content: '−'; }
+.pd-questions details p { margin: 0 0 16px !important; }
+
+/* ---- Footer ---- */
+.pd-end { margin-top: 54px; padding-top: 26px; border-top: 1px solid #d5e4db; }
+.pd-end-row { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; font-size: 12px; }
+.pd-end-row img { width: 148px; margin-right: auto; }
+.pd-end-row a { display: inline-flex; align-items: center; gap: 6px; font-weight: 650; }
+.pd-end-row a:hover { color: #128055; }
+.pd-end-row .pd-svg { width: 14px; height: 14px; }
+.pd-end p { margin-top: 20px !important; font-size: 12px; }
+
+@container (max-width: 1150px) {
+    .pd-twocol { grid-template-columns: 1fr; gap: 10px; }
+    .pd-plan { padding: 17px; }
+    .pd-feature { padding: 24px; }
+    .pd-switch { gap: 16px; }
+    .pd-hero p { max-width: 56%; }
+}
+@container (max-width: 760px) {
+    .pd-feature, .pd-plans { grid-template-columns: 1fr; gap: 18px; }
+    .pd-block { padding-top: 40px; }
+    .pd-feature { padding: 18px; }
+    .pd-mock { padding: 10px; }
+    .pd-switch { font-size: 12px; }
+    .pd-dark { margin-top: 40px; }
+    .pd-dhead { padding: 24px 18px 125px; }
+    .pd-dhead-art { width: 100%; height: 159px; }
+    .pd-dark h2, .pd-dhead p { max-width: 100%; }
+    .pd-darktools { padding: 18px; }
+    .pd-home h2 { margin-bottom: 16px !important; }
+    .pd-compare :is(th, td) { padding: 6px 8px; font-size: 11px; }
+    .pd-compare :is(th, td):first-child { padding-left: 12px; }
+    .pd-plan { padding: 20px; }
+    .pd-end-row img { width: 132px; margin-right: 45%; }
+    .pd-notes { line-height: 2; }
+}
+@container (max-width: 700px) {
+    .pd-hero { padding: 24px 20px 32cqw; }
+    .pd-hero-art { width: 100%; height: 57cqw; max-height: 395px; }
+    .pd-hero p { max-width: 100%; font-size: 13px; }
+    .pd-hero h1 { font-size: 32px; }
+    .pd-hero .pd-over { font-size: 9px; }
+    .pd-top { margin-bottom: 14px; }
+    .pd-top img { width: 136px; }
+}
+'''
+
 st.html(
     f'''
-    <style>
-        @import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap');
-
-        :root {{
-            --pd-ink: #10251d;
-            --pd-ink-soft: #3c5148;
-            --pd-forest: #073f2e;
-            --pd-forest-deep: #052d22;
-            --pd-green: #066642;
-            --pd-green-bright: #16a96b;
-            --pd-lime: #d7f35a;
-            --pd-mint: #e7f4ec;
-            --pd-canvas: #eff1ef;
-            --pd-surface: #fbfdfc;
-            --pd-line: #cbd9d2;
-            --pd-image-line: #aebdb5;
-            --pd-white: #f9fcfa;
-        }}
-
-        [data-testid="stAppViewContainer"] {{
-            background: var(--pd-canvas);
-        }}
-
-        [data-testid="stMainBlockContainer"] {{
-            max-width: 1240px;
-            /* Streamlit's header is fixed and 3.75rem tall: start the masthead just below it */
-            padding: 4.25rem clamp(1rem, 3vw, 2.5rem) 4rem;
-        }}
-
-        [data-testid="stHeader"] {{
-            background: color-mix(in srgb, var(--pd-canvas) 86%, transparent);
-        }}
-
-        /* Keep in-page jumps (the Become a supporter pill) from landing under the header */
-        .pd-home [id] {{
-            scroll-margin-top: 4.5rem;
-        }}
-
-        .footer {{
-            display: none !important;
-        }}
-
-        .pd-home,
-        .pd-home * {{
-            box-sizing: border-box;
-        }}
-
-        .pd-home {{
-            container-type: inline-size;
-            color: var(--pd-ink);
-            font-family: 'Manrope', sans-serif;
-        }}
-
-        .pd-home a {{
-            color: inherit;
-        }}
-
-        .pd-masthead {{
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 1rem;
-            padding: 0.7rem 0 1.15rem;
-        }}
-
-        .pd-brand {{
-            display: inline-flex;
-            align-items: center;
-            gap: 0.75rem;
-            font-size: 1rem;
-            font-weight: 800;
-            letter-spacing: -0.02em;
-        }}
-
-        .pd-brand img {{
-            width: 36px;
-            height: 36px;
-            border-radius: 50%;
-        }}
-
-        .pd-masthead-note {{
-            color: var(--pd-ink-soft);
-            font-size: 0.82rem;
-            font-weight: 600;
-        }}
-
-        .pd-hero {{
-            display: grid;
-            grid-template-columns: minmax(0, 0.9fr) minmax(360px, 1.1fr);
-            min-height: 610px;
-            overflow: hidden;
-            background: var(--pd-forest);
-            border-radius: 16px;
-            color: var(--pd-white);
-        }}
-
-        .pd-hero-copy {{
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            padding: clamp(2.25rem, 5vw, 5.25rem);
-        }}
-
-        .pd-hero-kicker {{
-            display: inline-flex;
-            align-items: center;
-            align-self: flex-start;
-            gap: 0.55rem;
-            margin: 0 0 1.45rem;
-            color: #d3e9de;
-            font-size: 0.86rem;
-            font-weight: 700;
-        }}
-
-        .pd-hero-kicker::before {{
-            width: 8px;
-            height: 8px;
-            background: var(--pd-lime);
-            border-radius: 50%;
-            content: '';
-        }}
-
-        .pd-hero h1 {{
-            max-width: 11ch;
-            margin: 0;
-            color: var(--pd-white) !important;
-            font-size: clamp(2.8rem, 5.6vw, 5.6rem);
-            font-weight: 700;
-            letter-spacing: -0.04em;
-            line-height: 0.98;
-            text-wrap: balance;
-        }}
-
-        .pd-hero-copy > p {{
-            max-width: 58ch;
-            margin: 1.7rem 0 0;
-            color: #cde0d7;
-            font-size: clamp(1rem, 1.35vw, 1.18rem);
-            line-height: 1.75;
-            text-wrap: pretty;
-        }}
-
-        .pd-actions {{
-            display: flex;
-            flex-wrap: wrap;
-            gap: 0.75rem;
-            margin-top: 2.1rem;
-        }}
-
-        .pd-button {{
-            display: inline-flex;
-            min-height: 48px;
-            align-items: center;
-            justify-content: center;
-            gap: 0.65rem;
-            padding: 0.75rem 1.15rem;
-            border-radius: 999px;
-            font-size: 0.9rem;
-            font-weight: 800;
-            text-decoration: none !important;
-            transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background 180ms ease;
-        }}
-
-        .pd-home .pd-button-primary {{
-            background-color: var(--pd-lime);
-            color: #17351f !important;
-        }}
-
-        .pd-button-secondary {{
-            border: 1px solid #6c9783;
-            color: var(--pd-white) !important;
-        }}
-
-        .pd-button:hover {{
-            transform: translateY(-2px);
-        }}
-
-        .pd-home .pd-button-primary:hover {{
-            background-color: #e2f77f;
-        }}
-
-        .pd-button-secondary:hover {{
-            background: #145740;
-        }}
-
-        .pd-button:focus-visible,
-        .pd-tool-link:focus-visible,
-        .pd-text-link:focus-visible {{
-            outline: 3px solid var(--pd-forest);
-            outline-offset: 3px;
-            box-shadow: 0 0 0 5px var(--pd-lime);
-        }}
-
-        .pd-hero-visual {{
-            position: relative;
-            display: flex;
-            min-width: 0;
-            align-items: center;
-            padding: clamp(2.5rem, 5vw, 5rem) 0 clamp(2.5rem, 5vw, 5rem) clamp(1rem, 3vw, 2.5rem);
-            background: var(--pd-forest-deep);
-        }}
-
-        .pd-preview {{
-            position: relative;
-            width: 100%;
-            overflow: hidden;
-            border: 1px solid #3f7661;
-            border-right: 0;
-            border-radius: 12px 0 0 12px;
-            background: var(--pd-white);
-        }}
-
-        .pd-preview-bar {{
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 1rem;
-            min-height: 50px;
-            padding: 0.75rem 1rem;
-            border-bottom: 1px solid #d5e0da;
-            color: var(--pd-ink);
-            font-size: 0.8rem;
-            font-weight: 800;
-        }}
-
-        .pd-preview-status {{
-            display: inline-flex;
-            align-items: center;
-            gap: 0.4rem;
-            color: #46705f;
-            font-size: 0.72rem;
-            font-weight: 700;
-        }}
-
-        .pd-preview-status::before {{
-            width: 6px;
-            height: 6px;
-            border-radius: 50%;
-            background: var(--pd-green-bright);
-            content: '';
-        }}
-
-        .pd-preview img {{
-            display: block;
-            width: 145%;
-            max-width: none;
-            height: 400px;
-            border: 1px solid var(--pd-image-line);
-            object-fit: cover;
-            object-position: left top;
-        }}
-
-        .pd-hero-chip {{
-            position: absolute;
-            right: clamp(1rem, 3vw, 2.5rem);
-            bottom: clamp(1.5rem, 4vw, 3.5rem);
-            max-width: 220px;
-            padding: 0.9rem 1rem;
-            border-radius: 10px;
-            background: var(--pd-lime);
-            color: #17351f;
-            font-size: 0.78rem;
-            font-weight: 800;
-            line-height: 1.45;
-        }}
-
-        .pd-context {{
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            justify-content: center;
-            gap: 0.65rem 1.5rem;
-            padding: 1rem;
-            color: var(--pd-ink-soft);
-            font-size: 0.8rem;
-            font-weight: 700;
-        }}
-
-        .pd-context span {{
-            display: inline-flex;
-            align-items: center;
-            gap: 0.55rem;
-        }}
-
-        .pd-context span::before {{
-            width: 5px;
-            height: 5px;
-            border-radius: 50%;
-            background: var(--pd-green-bright);
-            content: '';
-        }}
-
-        .pd-section {{
-            padding: clamp(4.5rem, 9vw, 8rem) 0;
-        }}
-
-        .pd-section-header {{
-            display: grid;
-            grid-template-columns: minmax(0, 0.9fr) minmax(280px, 0.6fr);
-            gap: 3rem;
-            align-items: end;
-            margin-bottom: clamp(2.5rem, 5vw, 4.25rem);
-        }}
-
-        .pd-section h2 {{
-            max-width: 14ch;
-            margin: 0;
-            color: var(--pd-ink) !important;
-            font-size: clamp(2.2rem, 4.2vw, 4.6rem);
-            font-weight: 700;
-            letter-spacing: -0.04em;
-            line-height: 1.02;
-            text-wrap: balance;
-        }}
-
-        .pd-section-header p {{
-            max-width: 56ch;
-            margin: 0;
-            color: var(--pd-ink-soft);
-            font-size: 1rem;
-            line-height: 1.75;
-            text-wrap: pretty;
-        }}
-
-        .pd-workflow {{
-            display: grid;
-            grid-template-columns: repeat(12, minmax(0, 1fr));
-            gap: 1rem;
-        }}
-
-        .pd-workflow-item {{
-            overflow: hidden;
-            background: var(--pd-surface);
-            border-radius: 14px;
-        }}
-
-        .pd-workflow-item:first-child {{
-            grid-column: span 7;
-        }}
-
-        .pd-workflow-item:nth-child(2) {{
-            grid-column: span 5;
-            background: var(--pd-mint);
-        }}
-
-        .pd-workflow-item:nth-child(3) {{
-            display: grid;
-            grid-column: span 12;
-            grid-template-columns: 0.8fr 1.2fr;
-            align-items: center;
-            background: var(--pd-forest);
-            color: var(--pd-white);
-        }}
-
-        .pd-workflow-copy {{
-            padding: clamp(1.5rem, 3vw, 2.4rem);
-        }}
-
-        .pd-step {{
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            width: 30px;
-            height: 30px;
-            margin-bottom: 2rem;
-            border-radius: 50%;
-            background: var(--pd-ink);
-            color: var(--pd-white);
-            font-size: 0.75rem;
-            font-weight: 800;
-        }}
-
-        .pd-workflow-item:nth-child(3) .pd-step {{
-            background: var(--pd-lime);
-            color: #17351f;
-        }}
-
-        .pd-workflow h3 {{
-            margin: 0;
-            color: inherit;
-            font-size: clamp(1.5rem, 2.6vw, 2.5rem);
-            font-weight: 700;
-            letter-spacing: -0.03em;
-            line-height: 1.08;
-            text-wrap: balance;
-        }}
-
-        .pd-workflow p {{
-            max-width: 52ch;
-            margin: 1rem 0 1.4rem;
-            color: var(--pd-ink-soft);
-            line-height: 1.7;
-            text-wrap: pretty;
-        }}
-
-        .pd-workflow-item:nth-child(3) p {{
-            color: #cde0d7;
-        }}
-
-        .pd-text-link {{
-            display: inline-flex;
-            min-height: 44px;
-            align-items: center;
-            gap: 0.5rem;
-            padding-block: 0.55rem;
-            color: var(--pd-green) !important;
-            font-size: 0.88rem;
-            font-weight: 800;
-            text-decoration: none !important;
-        }}
-
-        .pd-workflow-item:nth-child(3) .pd-text-link {{
-            color: var(--pd-lime) !important;
-        }}
-
-        .pd-text-link::after {{
-            content: '→';
-            transition: transform 160ms ease;
-        }}
-
-        .pd-text-link:hover::after {{
-            transform: translateX(4px);
-        }}
-
-        .pd-workflow-image {{
-            overflow: hidden;
-            border-top: 1px solid var(--pd-line);
-        }}
-
-        .pd-workflow-image img {{
-            display: block;
-            width: 100%;
-            height: 260px;
-            border: 1px solid var(--pd-image-line);
-            object-fit: cover;
-            object-position: left top;
-        }}
-
-        .pd-workflow-item:nth-child(3) .pd-workflow-image {{
-            height: 100%;
-            border-top: 0;
-            border-left: 1px solid #3f7661;
-        }}
-
-        .pd-workflow-item:nth-child(3) .pd-workflow-image img {{
-            height: 100%;
-            min-height: 360px;
-        }}
-
-        .pd-latest {{
-            margin-inline: calc(clamp(1rem, 3vw, 2.5rem) * -1);
-            padding: clamp(4rem, 8vw, 7rem) clamp(1rem, 3vw, 2.5rem);
-            background: #dfe9e3;
-        }}
-
-        .pd-latest-inner {{
-            max-width: 1160px;
-            margin: 0 auto;
-        }}
-
-        .pd-latest-heading {{
-            display: flex;
-            align-items: end;
-            justify-content: space-between;
-            gap: 2rem;
-            padding-bottom: 2rem;
-            border-bottom: 1px solid #a8bcb2;
-        }}
-
-        .pd-latest-heading h2 {{
-            max-width: 13ch;
-        }}
-
-        .pd-new-label {{
-            flex: 0 0 auto;
-            padding: 0.45rem 0.7rem;
-            border-radius: 999px;
-            background: var(--pd-lime);
-            color: #17351f;
-            font-size: 0.72rem;
-            font-weight: 800;
-        }}
-
-        .pd-latest-row {{
-            display: grid;
-            grid-template-columns: 0.2fr minmax(180px, 0.65fr) minmax(280px, 1.35fr) auto;
-            gap: clamp(1rem, 3vw, 2.5rem);
-            align-items: start;
-            padding: 2rem 0;
-            border-bottom: 1px solid #a8bcb2;
-        }}
-
-        .pd-latest-index {{
-            color: #557166;
-            font-size: 0.78rem;
-            font-weight: 800;
-        }}
-
-        .pd-latest-row h3 {{
-            margin: 0;
-            color: var(--pd-ink);
-            font-size: 1.1rem;
-            font-weight: 800;
-            letter-spacing: -0.02em;
-        }}
-
-        .pd-latest-row p {{
-            max-width: 64ch;
-            margin: 0;
-            color: var(--pd-ink-soft);
-            font-size: 0.92rem;
-            line-height: 1.7;
-        }}
-
-        .pd-latest-row .pd-text-link {{
-            white-space: nowrap;
-        }}
-
-        .pd-insights {{
-            padding: clamp(4.5rem, 9vw, 8rem) 0;
-        }}
-
-        .pd-insight-lead {{
-            display: grid;
-            grid-template-columns: minmax(280px, 0.7fr) minmax(0, 1.3fr);
-            overflow: hidden;
-            border-radius: 14px;
-            background: var(--pd-forest);
-            color: var(--pd-white);
-        }}
-
-        .pd-insight-copy {{
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            padding: clamp(1.75rem, 4vw, 3.5rem);
-        }}
-
-        .pd-insight-copy h3,
-        .pd-insight-card h3 {{
-            margin: 0;
-            color: inherit;
-            font-size: clamp(1.45rem, 2.5vw, 2.4rem);
-            font-weight: 700;
-            letter-spacing: -0.03em;
-            line-height: 1.08;
-            text-wrap: balance;
-        }}
-
-        .pd-insight-copy p,
-        .pd-insight-card p {{
-            margin: 1rem 0 1.25rem;
-            color: #cde0d7;
-            font-size: 0.92rem;
-            line-height: 1.7;
-            text-wrap: pretty;
-        }}
-
-        .pd-insight-lead figure,
-        .pd-insight-card figure {{
-            margin: 0;
-            overflow: hidden;
-        }}
-
-        .pd-insight-lead figure {{
-            min-height: 420px;
-            border-left: 1px solid #3f7661;
-        }}
-
-        .pd-insight-lead img {{
-            display: block;
-            width: 100%;
-            height: 100%;
-            min-height: 420px;
-            border: 1px solid var(--pd-image-line);
-            object-fit: cover;
-            object-position: center;
-        }}
-
-        .pd-insight-lead .pd-text-link {{
-            color: var(--pd-lime) !important;
-        }}
-
-        .pd-insight-pair {{
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 1rem;
-            margin-top: 1rem;
-        }}
-
-        .pd-insight-card {{
-            display: flex;
-            min-width: 0;
-            overflow: hidden;
-            border-radius: 14px;
-            background: var(--pd-surface);
-            color: var(--pd-ink);
-            flex-direction: column;
-        }}
-
-        .pd-insight-card figure {{
-            display: flex;
-            min-height: 270px;
-            align-items: center;
-            border-bottom: 1px solid var(--pd-line);
-            background: #eef1ef;
-        }}
-
-        .pd-insight-card img {{
-            display: block;
-            width: 100%;
-            height: 270px;
-            border: 1px solid var(--pd-image-line);
-            object-fit: contain;
-        }}
-
-        .pd-insight-card .pd-insight-copy {{
-            padding: clamp(1.5rem, 3vw, 2.25rem);
-        }}
-
-        .pd-insight-card p {{
-            color: var(--pd-ink-soft);
-        }}
-
-        .pd-tools-header {{
-            display: flex;
-            align-items: end;
-            justify-content: space-between;
-            gap: 2rem;
-            margin-bottom: 3rem;
-        }}
-
-        .pd-tools-header p {{
-            max-width: 46ch;
-            margin: 0;
-            color: var(--pd-ink-soft);
-            line-height: 1.7;
-        }}
-
-        .pd-tool-groups {{
-            display: grid;
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-            gap: clamp(1.5rem, 4vw, 4rem);
-        }}
-
-        .pd-tool-group {{
-            min-width: 0;
-        }}
-
-        .pd-tool-group-title {{
-            margin: 0 0 1rem;
-            color: var(--pd-green);
-            font-size: 0.8rem;
-            font-weight: 800;
-        }}
-
-        .pd-tool-link {{
-            display: block;
-            padding: 1.15rem 0;
-            border-top: 1px solid var(--pd-line);
-            text-decoration: none !important;
-            transition: color 150ms ease;
-        }}
-
-        .pd-tool-link:last-child {{
-            border-bottom: 1px solid var(--pd-line);
-        }}
-
-        .pd-tool-link strong {{
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 1rem;
-            color: var(--pd-ink);
-            font-size: 0.98rem;
-        }}
-
-        .pd-tool-link strong::after {{
-            color: var(--pd-green);
-            content: '↗';
-            font-size: 0.88rem;
-            transition: transform 160ms ease;
-        }}
-
-        .pd-tool-link span {{
-            display: block;
-            margin-top: 0.45rem;
-            color: var(--pd-ink-soft);
-            font-size: 0.8rem;
-            line-height: 1.55;
-        }}
-
-        .pd-tool-link:hover strong {{
-            color: var(--pd-green);
-        }}
-
-        .pd-tool-link:hover strong::after {{
-            transform: translate(2px, -2px);
-        }}
-
-        .pd-closing {{
-            display: grid;
-            grid-template-columns: 1.1fr 0.9fr;
-            gap: clamp(2rem, 6vw, 6rem);
-            align-items: center;
-            padding: clamp(2.5rem, 5vw, 4.5rem);
-            border-radius: 16px;
-            background: var(--pd-lime);
-            color: #17351f;
-        }}
-
-        .pd-closing h2 {{
-            max-width: 13ch;
-            color: #17351f !important;
-        }}
-
-        .pd-closing-copy p {{
-            max-width: 48ch;
-            margin: 0 0 1.5rem;
-            color: #38543f;
-            line-height: 1.7;
-        }}
-
-        .pd-home .pd-closing .pd-button-primary {{
-            background-color: var(--pd-forest);
-            color: var(--pd-white) !important;
-        }}
-
-        .pd-footer {{
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            justify-content: space-between;
-            gap: 1rem;
-            padding: 2.25rem 0 0;
-            color: #587066;
-            font-size: 0.76rem;
-            line-height: 1.6;
-        }}
-
-        .pd-footer-links {{
-            display: flex;
-            flex-wrap: wrap;
-            gap: 1rem;
-        }}
-
-        .pd-footer a {{
-            color: #335c4b !important;
-            font-weight: 700;
-            text-decoration: none !important;
-        }}
-
-        .pd-footer a:hover {{
-            text-decoration: underline !important;
-            text-underline-offset: 3px;
-        }}
-
-        @media (max-width: 900px) {{
-            .pd-hero {{
-                grid-template-columns: 1fr;
-            }}
-
-            .pd-hero-copy {{
-                min-height: 520px;
-            }}
-
-            .pd-hero-visual {{
-                padding: 2rem 0 3rem 1.5rem;
-            }}
-
-            .pd-preview img {{
-                height: 340px;
-            }}
-
-            .pd-section-header,
-            .pd-closing {{
-                grid-template-columns: 1fr;
-            }}
-
-            .pd-workflow-item:first-child,
-            .pd-workflow-item:nth-child(2) {{
-                grid-column: span 6;
-            }}
-
-            .pd-workflow-item:nth-child(3) {{
-                grid-template-columns: 1fr;
-            }}
-
-            .pd-workflow-item:nth-child(3) .pd-workflow-image {{
-                border-top: 1px solid #3f7661;
-                border-left: 0;
-            }}
-
-            .pd-workflow-item:nth-child(3) .pd-workflow-image img {{
-                min-height: 280px;
-            }}
-
-            .pd-latest-row {{
-                grid-template-columns: 45px minmax(160px, 0.7fr) minmax(240px, 1.3fr);
-            }}
-
-            .pd-latest-row .pd-text-link {{
-                grid-column: 2 / -1;
-            }}
-
-            .pd-tools-header {{
-                align-items: start;
-                flex-direction: column;
-            }}
-
-            .pd-tool-groups {{
-                grid-template-columns: 1fr 1fr;
-            }}
-        }}
-
-        @container (max-width: 900px) {{
-            .pd-hero {{
-                grid-template-columns: 1fr;
-            }}
-
-            .pd-hero-copy {{
-                min-height: 520px;
-            }}
-
-            .pd-hero-visual {{
-                padding: 2rem 0 3rem 1.5rem;
-            }}
-
-            .pd-preview img {{
-                height: 340px;
-            }}
-
-            .pd-section-header,
-            .pd-closing {{
-                grid-template-columns: 1fr;
-            }}
-
-            .pd-workflow-item:first-child,
-            .pd-workflow-item:nth-child(2) {{
-                grid-column: span 6;
-            }}
-
-            .pd-workflow-item:nth-child(3) {{
-                grid-template-columns: 1fr;
-            }}
-
-            .pd-workflow-item:nth-child(3) .pd-workflow-image {{
-                border-top: 1px solid #3f7661;
-                border-left: 0;
-            }}
-
-            .pd-workflow-item:nth-child(3) .pd-workflow-image img {{
-                min-height: 280px;
-            }}
-
-            .pd-latest-row {{
-                grid-template-columns: 45px minmax(160px, 0.7fr) minmax(240px, 1.3fr);
-            }}
-
-            .pd-latest-row .pd-text-link {{
-                grid-column: 2 / -1;
-            }}
-
-            .pd-tools-header {{
-                align-items: start;
-                flex-direction: column;
-            }}
-
-            .pd-tool-groups {{
-                grid-template-columns: 1fr 1fr;
-            }}
-
-            .pd-insight-lead {{
-                grid-template-columns: 1fr;
-            }}
-
-            .pd-insight-lead figure {{
-                min-height: 320px;
-                border-top: 1px solid #3f7661;
-                border-left: 0;
-            }}
-
-            .pd-insight-lead img {{
-                min-height: 320px;
-            }}
-        }}
-
-        @media (max-width: 640px) {{
-            [data-testid="stMainBlockContainer"] {{
-                padding-inline: 0.75rem;
-            }}
-
-            .pd-masthead-note {{
-                display: none;
-            }}
-
-            .pd-hero {{
-                min-height: auto;
-            }}
-
-            .pd-hero-copy {{
-                min-height: auto;
-                padding: 2.75rem 1.35rem 2.25rem;
-            }}
-
-            .pd-hero h1 {{
-                max-width: 10ch;
-                font-size: clamp(2.65rem, 15vw, 4.2rem);
-            }}
-
-            .pd-actions {{
-                align-items: stretch;
-                flex-direction: column;
-            }}
-
-            .pd-button {{
-                width: 100%;
-            }}
-
-            .pd-hero-visual {{
-                padding: 1.25rem 0 2.5rem 1.25rem;
-            }}
-
-            .pd-preview img {{
-                width: 175%;
-                height: 260px;
-            }}
-
-            .pd-hero-chip {{
-                right: 0.85rem;
-                bottom: 1rem;
-                max-width: 190px;
-            }}
-
-            .pd-context {{
-                align-items: flex-start;
-                flex-direction: column;
-                padding-inline: 0.5rem;
-            }}
-
-            .pd-section {{
-                padding: 4.5rem 0;
-            }}
-
-            .pd-section-header {{
-                gap: 1.5rem;
-            }}
-
-            .pd-workflow {{
-                display: block;
-            }}
-
-            .pd-workflow-item + .pd-workflow-item {{
-                margin-top: 1rem;
-            }}
-
-            .pd-workflow-image img {{
-                height: 220px;
-            }}
-
-            .pd-latest-heading {{
-                align-items: flex-start;
-                flex-direction: column;
-            }}
-
-            .pd-latest {{
-                margin-inline: 0;
-                padding-inline: 1.25rem;
-            }}
-
-            .pd-latest-row {{
-                grid-template-columns: 34px 1fr;
-                gap: 0.75rem 1rem;
-            }}
-
-            .pd-latest-row p,
-            .pd-latest-row .pd-text-link {{
-                grid-column: 2;
-            }}
-
-            .pd-tool-groups {{
-                grid-template-columns: 1fr;
-                gap: 2.5rem;
-            }}
-
-            .pd-closing {{
-                padding: 2.25rem 1.25rem;
-            }}
-
-            .pd-footer {{
-                align-items: flex-start;
-                flex-direction: column;
-            }}
-        }}
-
-        @container (max-width: 640px) {{
-            .pd-hero {{
-                min-height: auto;
-            }}
-
-            .pd-hero-copy {{
-                min-height: auto;
-                padding: 2.75rem 1.35rem 2.25rem;
-            }}
-
-            .pd-hero h1 {{
-                max-width: 10ch;
-                font-size: clamp(2.65rem, 15vw, 4.2rem);
-            }}
-
-            .pd-actions {{
-                align-items: stretch;
-                flex-direction: column;
-            }}
-
-            .pd-button {{
-                width: 100%;
-            }}
-
-            .pd-hero-visual {{
-                padding: 1.25rem 0 2.5rem 1.25rem;
-            }}
-
-            .pd-preview img {{
-                width: 175%;
-                height: 260px;
-            }}
-
-            .pd-hero-chip {{
-                right: 0.85rem;
-                bottom: 1rem;
-                max-width: 190px;
-            }}
-
-            .pd-context {{
-                align-items: flex-start;
-                flex-direction: column;
-                padding-inline: 0.5rem;
-            }}
-
-            .pd-workflow {{
-                display: block;
-            }}
-
-            .pd-workflow-item + .pd-workflow-item {{
-                margin-top: 1rem;
-            }}
-
-            .pd-workflow-image img {{
-                height: 220px;
-            }}
-
-            .pd-latest {{
-                margin-inline: 0;
-                padding-inline: 1.25rem;
-            }}
-
-            .pd-latest-heading {{
-                align-items: flex-start;
-                flex-direction: column;
-            }}
-
-            .pd-latest-row {{
-                grid-template-columns: 34px 1fr;
-                gap: 0.75rem 1rem;
-            }}
-
-            .pd-latest-row p,
-            .pd-latest-row .pd-text-link {{
-                grid-column: 2;
-            }}
-
-            .pd-tool-groups {{
-                grid-template-columns: 1fr;
-                gap: 2.5rem;
-            }}
-
-            .pd-insight-pair {{
-                grid-template-columns: 1fr;
-            }}
-
-            .pd-insight-lead figure,
-            .pd-insight-lead img {{
-                min-height: 250px;
-            }}
-
-            .pd-insight-card figure {{
-                min-height: 220px;
-            }}
-
-            .pd-insight-card img {{
-                height: 220px;
-            }}
-
-            .pd-closing {{
-                padding: 2.25rem 1.25rem;
-            }}
-
-            .pd-footer {{
-                align-items: flex-start;
-                flex-direction: column;
-            }}
-        }}
-
-        /* --- Trading tools and supporter pitch --- */
-        .pd-masthead-actions {{
-            display: flex;
-            align-items: center;
-            gap: 1rem;
-        }}
-
-        .pd-home .pd-support-pill {{
-            display: inline-flex;
-            align-items: center;
-            gap: 0.45rem;
-            min-height: 36px;
-            padding: 0.4rem 0.9rem;
-            border-radius: 999px;
-            background: var(--pd-forest);
-            color: var(--pd-white) !important;
-            font-size: 0.78rem;
-            font-weight: 800;
-            text-decoration: none !important;
-        }}
-
-        .pd-home .pd-support-pill::before {{
-            width: 7px;
-            height: 7px;
-            border-radius: 50%;
-            background: var(--pd-lime);
-            content: '';
-        }}
-
-        .pd-trading {{
-            padding: clamp(4.5rem, 9vw, 8rem) 0 0;
-        }}
-
-        .pd-trade-demo {{
-            display: grid;
-            grid-template-columns: minmax(260px, 0.62fr) minmax(0, 1.38fr);
-            margin-bottom: 1rem;
-            overflow: hidden;
-            border-radius: 14px;
-            background: var(--pd-forest);
-            color: var(--pd-white);
-        }}
-
-        .pd-trade-demo-copy {{
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            padding: clamp(1.75rem, 3.5vw, 3rem);
-        }}
-
-        .pd-trade-demo-copy .pd-trade-kicker {{
-            color: var(--pd-lime);
-        }}
-
-        .pd-trade-demo-copy h3 {{
-            margin: 0.6rem 0 0;
-            color: inherit;
-            font-size: clamp(1.4rem, 2.3vw, 2.1rem);
-            font-weight: 700;
-            letter-spacing: -0.03em;
-            line-height: 1.1;
-            text-wrap: balance;
-        }}
-
-        .pd-trade-demo-steps {{
-            display: grid;
-            gap: 0.7rem;
-            margin: 1.25rem 0 1.4rem;
-            padding: 0;
-            list-style: none;
-            counter-reset: pd-demo;
-            color: #cde0d7;
-            font-size: 0.9rem;
-            line-height: 1.55;
-        }}
-
-        .pd-trade-demo-steps li {{
-            display: grid;
-            grid-template-columns: 1.6rem 1fr;
-            gap: 0.6rem;
-            counter-increment: pd-demo;
-        }}
-
-        .pd-trade-demo-steps li::before {{
-            display: grid;
-            width: 1.6rem;
-            height: 1.6rem;
-            place-items: center;
-            border: 1px solid #5d8f7a;
-            border-radius: 50%;
-            color: var(--pd-lime);
-            content: counter(pd-demo);
-            font-size: 0.72rem;
-            font-weight: 800;
-        }}
-
-        .pd-trade-demo-copy .pd-text-link {{
-            color: var(--pd-lime) !important;
-        }}
-
-        .pd-trade-demo figure {{
-            position: relative;
-            margin: 0;
-            padding: clamp(1rem, 2.5vw, 2rem) 0 clamp(1rem, 2.5vw, 2rem) clamp(0.5rem, 1.5vw, 1rem);
-            border-left: 1px solid #3f7661;
-        }}
-
-        .pd-trade-demo-frame {{
-            position: relative;
-            overflow: hidden;
-            border: 1px solid #3f7661;
-            border-right: 0;
-            border-radius: 12px 0 0 12px;
-            background: var(--pd-white);
-        }}
-
-        .pd-trade-demo video {{
-            display: block;
-            width: 100%;
-            height: auto;
-            aspect-ratio: 16 / 10;
-            object-fit: cover;
-            object-position: left top;
-            background: var(--pd-canvas);
-        }}
-
-        .pd-trade-demo-toggle {{
-            position: absolute;
-            right: 0.75rem;
-            bottom: 0.75rem;
-            display: inline-flex;
-            align-items: center;
-            gap: 0.35rem;
-            padding: 0.4rem 0.75rem;
-            border: 0;
-            border-radius: 999px;
-            background: rgba(5, 45, 34, 0.82);
-            color: var(--pd-white);
-            cursor: pointer;
-            font: inherit;
-            font-size: 0.74rem;
-            font-weight: 700;
-        }}
-
-        .pd-trade-demo-toggle:focus-visible {{
-            outline: 2px solid var(--pd-lime);
-            outline-offset: 2px;
-        }}
-
-        .pd-trade-demo-note {{
-            margin: 0.6rem 0 0;
-            color: #a9c7ba;
-            font-size: 0.74rem;
-        }}
-
-        @media (max-width: 900px) {{
-            .pd-trade-demo {{
-                grid-template-columns: 1fr;
-            }}
-
-            .pd-trade-demo figure {{
-                padding: 0 0 1.25rem 1.25rem;
-                border-left: 0;
-            }}
-        }}
-
-        .pd-trade-grid {{
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 1rem;
-        }}
-
-        .pd-trade-card {{
-            display: flex;
-            flex-direction: column;
-            padding: clamp(1.5rem, 3vw, 2.25rem);
-            border-radius: 14px;
-            background: var(--pd-surface);
-        }}
-
-        .pd-trade-card:first-child {{
-            background: var(--pd-mint);
-        }}
-
-        .pd-trade-top {{
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 1rem;
-            margin-bottom: 1.25rem;
-        }}
-
-        .pd-trade-kicker {{
-            color: var(--pd-green);
-            font-size: 0.78rem;
-            font-weight: 800;
-        }}
-
-        .pd-trade-icon {{
-            font-size: 1.4rem;
-            line-height: 1;
-        }}
-
-        .pd-trade-card h3 {{
-            margin: 0;
-            color: var(--pd-ink);
-            font-size: clamp(1.35rem, 2vw, 1.7rem);
-            font-weight: 800;
-            letter-spacing: -0.03em;
-        }}
-
-        .pd-trade-card > p {{
-            margin: 0.75rem 0 1.25rem;
-            color: var(--pd-ink-soft);
-            font-size: 0.92rem;
-            line-height: 1.7;
-        }}
-
-        .pd-trade-access {{
-            display: grid;
-            gap: 0.55rem;
-            margin: auto 0 0.75rem;
-            padding: 1rem 0 0;
-            border-top: 1px solid var(--pd-line);
-            list-style: none;
-            font-size: 0.82rem;
-            line-height: 1.55;
-        }}
-
-        .pd-trade-access li {{
-            display: grid;
-            grid-template-columns: 86px 1fr;
-            gap: 0.75rem;
-            margin: 0;
-            color: var(--pd-ink-soft);
-        }}
-
-        .pd-trade-access b {{
-            color: var(--pd-ink);
-            font-size: 0.72rem;
-            font-weight: 800;
-            text-transform: uppercase;
-            letter-spacing: 0.04em;
-            padding-top: 0.1rem;
-        }}
-
-        .pd-trade-access li.pd-plus b {{
-            color: var(--pd-green);
-        }}
-
-        .pd-support {{
-            display: grid;
-            grid-template-columns: minmax(0, 1.05fr) minmax(300px, 0.95fr);
-            gap: clamp(2rem, 5vw, 4.5rem);
-            margin-top: 1rem;
-            padding: clamp(2rem, 5vw, 4rem);
-            border-radius: 16px;
-            background: var(--pd-forest);
-            color: var(--pd-white);
-            scroll-margin-top: 5rem;
-        }}
-
-        .pd-support-thanks {{
-            grid-template-columns: 1fr;
-        }}
-
-        .pd-support-eyebrow {{
-            display: inline-flex;
-            align-items: center;
-            gap: 0.55rem;
-            color: #d3e9de;
-            font-size: 0.82rem;
-            font-weight: 700;
-        }}
-
-        .pd-support-eyebrow::before {{
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            background: var(--pd-lime);
-            content: '';
-        }}
-
-        .pd-support h2 {{
-            max-width: 16ch;
-            margin: 1rem 0 0;
-            color: var(--pd-white) !important;
-            font-size: clamp(2rem, 3.6vw, 3.4rem);
-            font-weight: 700;
-            letter-spacing: -0.04em;
-            line-height: 1.04;
-            text-wrap: balance;
-        }}
-
-        .pd-support-copy > p {{
-            max-width: 52ch;
-            margin: 1.25rem 0 0;
-            color: #cde0d7;
-            line-height: 1.75;
-        }}
-
-        .pd-support-perks {{
-            display: grid;
-            gap: 0.7rem;
-            margin: 1.75rem 0 0;
-            padding: 0;
-            list-style: none;
-        }}
-
-        .pd-support-perks li {{
-            position: relative;
-            margin: 0;
-            padding-left: 1.75rem;
-            color: var(--pd-white);
-            font-size: 0.92rem;
-            line-height: 1.55;
-        }}
-
-        .pd-support-perks li::before {{
-            position: absolute;
-            top: 0;
-            left: 0;
-            color: var(--pd-lime);
-            content: '✓';
-            font-weight: 800;
-        }}
-
-        .pd-support-offer {{
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            min-width: 0;
-        }}
-
-        .pd-tiers {{
-            display: grid;
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-            gap: 0.6rem;
-        }}
-
-        .pd-tier {{
-            display: flex;
-            flex-direction: column;
-            gap: 0.3rem;
-            padding: 1rem;
-            border: 1px solid #3f7661;
-            border-radius: 12px;
-            background: var(--pd-forest-deep);
-        }}
-
-        .pd-tier-best {{
-            border-color: var(--pd-lime);
-            background: var(--pd-lime);
-            color: #17351f;
-        }}
-
-        .pd-tier-name {{
-            font-size: 0.76rem;
-            font-weight: 800;
-            opacity: 0.85;
-        }}
-
-        .pd-tier strong {{
-            font-size: 1.3rem;
-            font-weight: 800;
-            letter-spacing: -0.02em;
-        }}
-
-        .pd-tier-note {{
-            font-size: 0.72rem;
-            line-height: 1.45;
-            opacity: 0.85;
-        }}
-
-        .pd-support-steps {{
-            display: grid;
-            gap: 0.45rem;
-            margin: 1.5rem 0 0;
-            padding-left: 1.2rem;
-            color: #cde0d7;
-            font-size: 0.84rem;
-            line-height: 1.55;
-        }}
-
-        .pd-support-steps li {{
-            margin: 0;
-        }}
-
-        .pd-support .pd-actions {{
-            margin-top: 1.5rem;
-        }}
-
-        @media (max-width: 900px) {{
-            .pd-support {{
-                grid-template-columns: 1fr;
-            }}
-        }}
-
-        @container (max-width: 900px) {{
-            .pd-support {{
-                grid-template-columns: 1fr;
-            }}
-        }}
-
-        @media (max-width: 640px) {{
-            .pd-trade-grid {{
-                grid-template-columns: 1fr;
-            }}
-
-            .pd-tiers {{
-                grid-template-columns: 1fr;
-            }}
-
-            .pd-support {{
-                padding: 2.25rem 1.25rem;
-            }}
-
-            .pd-trade-access li {{
-                grid-template-columns: 1fr;
-                gap: 0.15rem;
-            }}
-        }}
-
-        @container (max-width: 640px) {{
-            .pd-trade-grid {{
-                grid-template-columns: 1fr;
-            }}
-
-            .pd-tiers {{
-                grid-template-columns: 1fr;
-            }}
-
-            .pd-support {{
-                padding: 2.25rem 1.25rem;
-            }}
-
-            .pd-trade-access li {{
-                grid-template-columns: 1fr;
-                gap: 0.15rem;
-            }}
-        }}
-
-        @media (prefers-reduced-motion: no-preference) {{
-            .pd-hero-copy > * {{
-                animation: pd-enter 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
-            }}
-
-            .pd-hero-copy > :nth-child(2) {{
-                animation-delay: 80ms;
-            }}
-
-            .pd-hero-copy > :nth-child(3) {{
-                animation-delay: 150ms;
-            }}
-
-            .pd-hero-copy > :nth-child(4) {{
-                animation-delay: 220ms;
-            }}
-
-            .pd-preview {{
-                animation: pd-preview-enter 800ms 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
-            }}
-
-            @keyframes pd-enter {{
-                from {{ opacity: 0; transform: translateY(12px); }}
-                to {{ opacity: 1; transform: translateY(0); }}
-            }}
-
-            @keyframes pd-preview-enter {{
-                from {{ opacity: 0.75; transform: translateX(28px); }}
-                to {{ opacity: 1; transform: translateX(0); }}
-            }}
-        }}
-    </style>
-
-    <main class="pd-home">
-        <header class="pd-masthead">
-            <div class="pd-brand">
-                <img src="{logo}" alt="Panen Dividen logo">
-                <span>Panen Dividen</span>
-            </div>
-            <div class="pd-masthead-actions">
-                <div class="pd-masthead-note">A data-driven investing workspace</div>
-                {support_pill}
-            </div>
+    <style>{STYLES}{ICON_STYLES}</style>
+
+    <main class="pd-home" id="pd-top">
+        <header class="pd-top">
+            <img src="{wordmark}" alt="Panen Dividen" decoding="async">
         </header>
 
         <section class="pd-hero" aria-labelledby="pd-hero-title">
-            <div class="pd-hero-copy">
-                <div class="pd-hero-kicker">Built for Indonesian investors</div>
-                <h1 id="pd-hero-title">Clear data. Calmer decisions.</h1>
-                <p>
-                    Dividend research, portfolio tracking, market heatmaps and backtested trading
-                    signals for IDX and the S&amp;P 500, in one workspace. Free to use, with no ads.
-                </p>
-                <div class="pd-actions">
-                    <a class="pd-button pd-button-primary" href="./stock_picker" target="_self">
-                        Start with the Screener <span aria-hidden="true">→</span>
-                    </a>
-                    <a class="pd-button pd-button-secondary" href="./porto_overview" target="_self">
-                        Analyze your portfolio
-                    </a>
-                </div>
-            </div>
-            <div class="pd-hero-visual" aria-label="Portfolio preview">
-                <div class="pd-preview">
-                    <div class="pd-preview-bar">
-                        <span>Portfolio</span>
-                        <span class="pd-preview-status">Dashboard preview</span>
-                    </div>
-                    <img
-                        src="{portfolio_preview}"
-                        alt="Portfolio showing annual dividend income, target progress, yield on cost, investment value, and holdings"
-                        decoding="async"
-                        fetchpriority="high"
-                    >
-                </div>
-                <div class="pd-hero-chip">
-                    From yield on cost to your income goal, saved to your account when you log in.
-                </div>
+            <img class="pd-hero-art" src="{rice_fields}" alt="" aria-hidden="true" decoding="async" fetchpriority="high">
+            <div class="pd-over">{icon('sprout')} Dividend investing · IDX and S&amp;P 500</div>
+            <h1 id="pd-hero-title">Clear data.<br><span>Calmer decisions.</span></h1>
+            <p>
+                Compare dividend yields, check payout dates and build a shortlist of Indonesian stocks.
+                Then track your income goal and test trading signals, free and with no ads.
+            </p>
+            <div class="pd-hero-actions">
+                <a class="pd-btn pd-btn-primary" href="./stock_picker" target="_self">Open screener {icon('arrow-right')}</a>
+                {hero_support}
             </div>
         </section>
 
-        <div class="pd-context" aria-label="Product coverage">
-            <span>Focused on IDX and retail investors</span>
-            <span>Research for JKSE and S&amp;P 500</span>
-            <span>11 tools across Dividend, Market and Trading</span>
-        </div>
+        <section class="pd-block" aria-labelledby="pd-research-title">
+            <div class="pd-over">{icon('sprout')} Dividend research</div>
+            <h2 id="pd-research-title">From your first stock to your income goal.</h2>
+            {feature_box('research', auto=True)}
+        </section>
 
-        <section class="pd-section" aria-labelledby="pd-workflow-title">
-            <div class="pd-section-header">
-                <h2 id="pd-workflow-title">One flow from idea to evaluation.</h2>
+        <section class="pd-block" aria-labelledby="pd-market-title">
+            <div class="pd-over">{icon('chart')} Market research</div>
+            <h2 id="pd-market-title">See how a stock compares.</h2>
+            {feature_box('market', auto=True)}
+        </section>
+
+        <section class="pd-dark" id="pd-premium" aria-labelledby="pd-premium-title">
+            <div class="pd-dhead">
+                <img class="pd-dhead-art" src="{golden_harvest}" alt="" aria-hidden="true" loading="lazy" decoding="async">
+                <div class="pd-over">{icon('wheat')} {esc(dark_over)}</div>
+                <h2 id="pd-premium-title">{esc(dark_title)}</h2>
+                <p>{esc(dark_text)}</p>
+                {dark_action}
+            </div>
+            <div class="pd-darktools">{feature_box('trade', auto=True)}</div>
+        </section>
+
+        <section class="pd-block pd-twocol" aria-labelledby="pd-access-title">
+            <div>
+                <div class="pd-over">Access</div>
+                <h2 id="pd-access-title">What changes when you support us?</h2>
                 <p>
-                    Start with a simple question, dig into the data that matters, then test its impact
-                    on your income goals and strategy.
+                    Dividend research and market tools stay free and ad-free. Supporters help cover data and
+                    server costs and get the full trading toolkit.
                 </p>
             </div>
-
-            <div class="pd-workflow">
-                <article class="pd-workflow-item">
-                    <div class="pd-workflow-copy">
-                        <span class="pd-step">1</span>
-                        <h3>Find candidates with context, not just yield.</h3>
-                        <p>
-                            Rank stocks by Balanced, Income, Growth or Potential, filter for Syariah or
-                            non-state-owned names, then open one stock for its dividends, financials,
-                            multiples, intrinsic value, price and buy timing.
-                        </p>
-                        <a class="pd-text-link" href="./stock_picker" target="_self">Open the screener</a>
-                    </div>
-                    <div class="pd-workflow-image">
-                        <img
-                            src="{ranking_preview}"
-                            alt="Screener with stock rankings, dividend yield, Dividend Score, valuation, profit margin, and return"
-                            loading="lazy"
-                            decoding="async"
-                        >
-                    </div>
-                </article>
-
-                <article class="pd-workflow-item">
-                    <div class="pd-workflow-copy">
-                        <span class="pd-step">2</span>
-                        <h3>Understand when historical income shows up.</h3>
-                        <p>
-                            See a full year of payouts at a glance, zoom into a single month, or list each
-                            month's payers by yield. Share the Full Year view as an image.
-                        </p>
-                        <a class="pd-text-link" href="./calendar" target="_self">View the payout calendar</a>
-                    </div>
-                    <div class="pd-workflow-image">
-                        <img
-                            src="{calendar_preview}"
-                            alt="Dividend Calendar month view with dividend dates and the highest-yielding stocks in April"
-                            loading="lazy"
-                            decoding="async"
-                        >
-                    </div>
-                </article>
-
-                <article class="pd-workflow-item">
-                    <div class="pd-workflow-copy">
-                        <span class="pd-step">3</span>
-                        <h3>Test the impact on your portfolio.</h3>
-                        <p>
-                            Track income, sectors and your income goal in Portfolio. Then simulate a fixed
-                            yield, a single stock or a whole portfolio, with and without DRIP.
-                        </p>
-                        <a class="pd-text-link" href="./simulator" target="_self">Run a simulation</a>
-                    </div>
-                    <div class="pd-workflow-image">
-                        <img
-                            src="{compounding_preview}"
-                            alt="Compounding Simulator comparing total invested, portfolio value, dividends, yield on cost, and annual growth"
-                            loading="lazy"
-                            decoding="async"
-                        >
-                    </div>
-                </article>
+            <div class="pd-panel pd-compare">
+                <table>
+                    <thead><tr><th>Features</th><th>Free</th><th>Supporter</th></tr></thead>
+                    <tbody>{matrix_rows}</tbody>
+                </table>
             </div>
         </section>
 
-        <section class="pd-latest" aria-labelledby="pd-latest-title">
-            <div class="pd-latest-inner">
-                <div class="pd-latest-heading">
-                    <h2 id="pd-latest-title">New capabilities for deeper research.</h2>
-                    <span class="pd-new-label">Latest tools</span>
-                </div>
+        {plans_section}
 
-                <article class="pd-latest-row">
-                    <span class="pd-latest-index">01</span>
-                    <h3>Dividend Play: waiting for the dip</h3>
-                    <p>
-                        See which stocks are inside their entry window but still above the buy-at price,
-                        and which announced dividends are still worth buying before the cum date.
-                    </p>
-                    <a class="pd-text-link" href="./dividend_play" target="_self">Open Dividend Play</a>
-                </article>
-
-                <article class="pd-latest-row">
-                    <span class="pd-latest-index">02</span>
-                    <h3>Market Sell-off Dip</h3>
-                    <p>
-                        A new Swing Play setup that buys stocks pulled down with the JKSE on a sell-off day,
-                        with a limit below the close. Like every published setup, it passed a walk-forward test.
-                    </p>
-                    <a class="pd-text-link" href="./day_trading" target="_self">See tonight's swings</a>
-                </article>
-
-                <article class="pd-latest-row">
-                    <span class="pd-latest-index">03</span>
-                    <h3>Performance and preset groups in Comparison</h3>
-                    <p>
-                        Compare total return with dividends on one rebased chart, and load ready-made groups
-                        such as the big banks in one click.
-                    </p>
-                    <a class="pd-text-link" href="./stock_comparison" target="_self">Compare stocks</a>
-                </article>
-
-                <article class="pd-latest-row">
-                    <span class="pd-latest-index">04</span>
-                    <h3>Global indices and currencies</h3>
-                    <p>
-                        The Heatmap now covers world stock indices and currencies against the rupiah,
-                        next to JKSE and the S&amp;P 500.
-                    </p>
-                    <a class="pd-text-link" href="./market_watch" target="_self">Open the Heatmap</a>
-                </article>
-
-                <article class="pd-latest-row">
-                    <span class="pd-latest-index">05</span>
-                    <h3>Intrinsic value in the Screener</h3>
-                    <p>
-                        A dividend discount model for each dividend payer, with a low and high range so you can see
-                        how much the estimate depends on its assumptions.
-                    </p>
-                    <a class="pd-text-link" href="./stock_picker" target="_self">Open the Screener</a>
-                </article>
+        <section class="pd-block pd-twocol" aria-labelledby="pd-faq-title">
+            <div>
+                <div class="pd-over">FAQ</div>
+                <h2 id="pd-faq-title">Before you join</h2>
             </div>
+            <div class="pd-questions">{faq_items}</div>
         </section>
 
-        <section class="pd-section pd-trading" aria-labelledby="pd-trading-title">
-            <div class="pd-section-header">
-                <h2 id="pd-trading-title">Trading signals, published every evening.</h2>
-                <p>
-                    Each tool backtests its rules on IDX history, holds out the latest trades, and only
-                    publishes setups that pass. Everyone sees the top pick; supporters see all of them.
-                </p>
-            </div>
-
-            <article class="pd-trade-demo" aria-labelledby="pd-trade-demo-title">
-                <div class="pd-trade-demo-copy">
-                    <span class="pd-trade-kicker">See it in action</span>
-                    <h3 id="pd-trade-demo-title">From tonight's signal to its track record in one click.</h3>
-                    <ol class="pd-trade-demo-steps">
-                        <li>After the close, Dividend Play lists the stocks inside their entry window.</li>
-                        <li>Each card gives the buy-at price, the sell-by date and the dip rule to wait for.</li>
-                        <li>See evidence opens every past trade on that stock, with its win rate and returns.</li>
-                    </ol>
-                    <a class="pd-text-link" href="./dividend_play" target="_self">Open Dividend Play</a>
-                </div>
-                <figure>
-                    <div class="pd-trade-demo-frame">
-                        <video
-                            muted
-                            loop
-                            playsinline
-                            preload="none"
-                            poster="{trade_demo_poster}"
-                            aria-label="Dividend Play walkthrough: the entry window cards for tonight, then the backtest evidence for one stock"
-                        >
-                            <source src="{trade_demo_webm}" type="video/webm">
-                            <source src="{trade_demo_mp4}" type="video/mp4">
-                        </video>
-                        <button class="pd-trade-demo-toggle" type="button" hidden>Pause</button>
-                    </div>
-                    <figcaption class="pd-trade-demo-note">Supporter view. Free visitors see the top window and the evidence for BBRI.</figcaption>
-                </figure>
-            </article>
-
-            <div class="pd-trade-grid">
-                <article class="pd-trade-card">
-                    <div class="pd-trade-top">
-                        <span class="pd-trade-kicker">Around the ex-date</span>
-                        <span class="pd-trade-icon" aria-hidden="true">🎣</span>
-                    </div>
-                    <h3>Dividend Play</h3>
-                    <p>
-                        Buy a dividend payer on a dip ahead of its ex-date, then sell into the run-up. Every
-                        past ex-date is one trade, and announced dividends get a buy-before-cum verdict.
-                    </p>
-                    <ul class="pd-trade-access">
-                        <li><b>Free</b><span>The top open entry window and the full evidence for BBRI.</span></li>
-                        <li class="pd-plus"><b>Supporters</b><span>Every window, the buy-at price, best exit and past record for each dividend.</span></li>
-                    </ul>
-                    <a class="pd-text-link" href="./dividend_play" target="_self">Open Dividend Play</a>
-                </article>
-
-                <article class="pd-trade-card">
-                    <div class="pd-trade-top">
-                        <span class="pd-trade-kicker">1 to 10 sessions</span>
-                        <span class="pd-trade-icon" aria-hidden="true">⚡</span>
-                    </div>
-                    <h3>Swing Play</h3>
-                    <p>
-                        Short swings on liquid IDX stocks, confirmed at the close and bought in the next session.
-                        Gorengan stays out, and every setup is backtested on a point-in-time universe.
-                    </p>
-                    <ul class="pd-trade-access">
-                        <li><b>Free</b><span>The top plan for the next session and the evidence for BBRI.</span></li>
-                        <li class="pd-plus"><b>Supporters</b><span>Every plan, the evidence for any stock and the research Lab.</span></li>
-                    </ul>
-                    <a class="pd-text-link" href="./day_trading" target="_self">Open Swing Play</a>
-                </article>
-
-                <article class="pd-trade-card">
-                    <div class="pd-trade-top">
-                        <span class="pd-trade-kicker">Growth at a discount</span>
-                        <span class="pd-trade-icon" aria-hidden="true">📈</span>
-                    </div>
-                    <h3>Value Play</h3>
-                    <p>
-                        Profitable IDX businesses whose P/E and P/S sit below their own history while revenue
-                        and earnings keep growing. Shown as scenarios, not price targets.
-                    </p>
-                    <ul class="pd-trade-access">
-                        <li><b>Free</b><span>The top candidate of the valuation screen.</span></li>
-                        <li class="pd-plus"><b>Supporters</b><span>Every candidate, the evidence for any company and the screen Lab.</span></li>
-                    </ul>
-                    <a class="pd-text-link" href="./backtester" target="_self">Open Value Play</a>
-                </article>
-
-                <article class="pd-trade-card">
-                    <div class="pd-trade-top">
-                        <span class="pd-trade-kicker">Your trading hub</span>
-                        <span class="pd-trade-icon" aria-hidden="true">📒</span>
-                    </div>
-                    <h3>My Trades</h3>
-                    <p>
-                        Tonight's signals from every tool and the dates coming up, in one place. Track the trades
-                        you take and see your closed results.
-                    </p>
-                    <ul class="pd-trade-access">
-                        <li><b>Free</b><span>The top signal from each tool and the upcoming dates.</span></li>
-                        <li class="pd-plus"><b>Supporters</b><span>A trade journal with sell-by countdowns and Telegram reminders.</span></li>
-                    </ul>
-                    <a class="pd-text-link" href="./my_trades" target="_self">Open My Trades</a>
-                </article>
-            </div>
-
-            {support_panel}
-        </section>
-
-        <section class="pd-insights" aria-labelledby="pd-insights-title">
-            <div class="pd-section-header">
-                <h2 id="pd-insights-title">Read the market from more than one angle.</h2>
-                <p>
-                    Move from the market-wide picture to stock comparisons and historical patterns
-                    without losing context along the way.
-                </p>
-            </div>
-
-            <article class="pd-insight-lead">
-                <div class="pd-insight-copy">
-                    <h3>See where the market is heading at a glance.</h3>
-                    <p>
-                        The Heatmap arranges returns by sector, industry and market cap for JKSE and the
-                        S&amp;P 500, and tracks global indices and currencies against the rupiah.
-                    </p>
-                    <a class="pd-text-link" href="./market_watch" target="_self">Open the Heatmap</a>
-                </div>
-                <figure>
-                    <img
-                        src="{market_preview}"
-                        alt="Red and green IDX Market Heatmap showing one-day returns by market cap"
-                        loading="lazy"
-                        decoding="async"
-                    >
-                </figure>
-            </article>
-
-            <div class="pd-insight-pair">
-                <article class="pd-insight-card">
-                    <figure>
-                        <img
-                            src="{comparison_preview}"
-                            alt="Scatter plot comparing stocks by dividend yield and PE ratio"
-                            loading="lazy"
-                            decoding="async"
-                        >
-                    </figure>
-                    <div class="pd-insight-copy">
-                        <h3>Compare trade-offs, not a single number.</h3>
-                        <p>
-                            Put up to five stocks side by side in a table, distribution or scatter, then
-                            check their dividend history and total return over the same period.
-                        </p>
-                        <a class="pd-text-link" href="./stock_comparison" target="_self">Compare stocks</a>
-                    </div>
-                </article>
-
-                <article class="pd-insight-card">
-                    <figure>
-                        <img
-                            src="{timing_preview}"
-                            alt="Dividend Timing analysis with monthly price patterns and the distribution of days before the ex-date"
-                            loading="lazy"
-                            decoding="async"
-                        >
-                    </figure>
-                    <div class="pd-insight-copy">
-                        <h3>Turn timing into a distribution you can test.</h3>
-                        <p>
-                            Study seasonality and the historical distance to the ex-date as data patterns,
-                            not as a guaranteed time to buy.
-                        </p>
-                        <a class="pd-text-link" href="./best_timing" target="_self">Explore historical timing</a>
-                    </div>
-                </article>
-            </div>
-        </section>
-
-        <section class="pd-section" aria-labelledby="pd-tools-title">
-            <div class="pd-tools-header">
-                <h2 id="pd-tools-title">Every tool, arranged around how you work.</h2>
-                <p>
-                    Pick the entry point closest to your question. Each page is built to answer
-                    one research decision more clearly.
-                </p>
-            </div>
-
-            <div class="pd-tool-groups">
-                <div class="pd-tool-group">
-                    <p class="pd-tool-group-title">Dividend</p>
-                    <a class="pd-tool-link" href="./stock_picker" target="_self">
-                        <strong>Screener</strong>
-                        <span>Balanced, Income, Growth and Potential rankings, Syariah and ownership filters, and a full research page per stock.</span>
-                    </a>
-                    <a class="pd-tool-link" href="./calendar" target="_self">
-                        <strong>Calendar</strong>
-                        <span>Full year, single month and monthly tables of payouts for JKSE or the S&amp;P 500.</span>
-                    </a>
-                    <a class="pd-tool-link" href="./best_timing" target="_self">
-                        <strong>Timing</strong>
-                        <span>Seasonality, pre-ex-date patterns, and recovery after the payout.</span>
-                    </a>
-                    <a class="pd-tool-link" href="./porto_overview" target="_self">
-                        <strong>Portfolio</strong>
-                        <span>Income, yield on cost, your income goal, sectors and an allocation map.</span>
-                    </a>
-                    <a class="pd-tool-link" href="./simulator" target="_self">
-                        <strong>Simulator</strong>
-                        <span>Compounding with a fixed yield, a single stock or a portfolio, with or without DRIP.</span>
-                    </a>
-                </div>
-
-                <div class="pd-tool-group">
-                    <p class="pd-tool-group-title">Market</p>
-                    <a class="pd-tool-link" href="./market_watch" target="_self">
-                        <strong>Heatmap</strong>
-                        <span>Returns, valuation and yield by sector for JKSE and the S&amp;P 500, plus global indices and currencies.</span>
-                    </a>
-                    <a class="pd-tool-link" href="./stock_comparison" target="_self">
-                        <strong>Comparison</strong>
-                        <span>Compare 2–5 stocks on income, quality, growth and total return, or start from a preset group.</span>
-                    </a>
-                </div>
-
-                <div class="pd-tool-group">
-                    <p class="pd-tool-group-title">Trading</p>
-                    <a class="pd-tool-link" href="./my_trades" target="_self">
-                        <strong>My Trades</strong>
-                        <span>Tonight's signals from every tool, upcoming dates, and your trade journal.</span>
-                    </a>
-                    <a class="pd-tool-link" href="./dividend_play" target="_self">
-                        <strong>Dividend Play</strong>
-                        <span>Buy ahead of the ex-date and sell into the run-up, backtested on every past dividend.</span>
-                    </a>
-                    <a class="pd-tool-link" href="./day_trading" target="_self">
-                        <strong>Swing Play</strong>
-                        <span>Walk-forward tested swing setups for the next 1–10 sessions, plus a research Lab.</span>
-                    </a>
-                    <a class="pd-tool-link" href="./backtester" target="_self">
-                        <strong>Value Play</strong>
-                        <span>A Growth at a Discount screen: quality IDX companies trading below their own historical valuation.</span>
-                    </a>
-                </div>
-            </div>
-        </section>
-
-        <section class="pd-closing" aria-labelledby="pd-closing-title">
-            <h2 id="pd-closing-title">Start with one stock you want to understand.</h2>
-            <div class="pd-closing-copy">
-                <p>
-                    Open the Screener, pick a market, then explore dividends, financials, multiples,
-                    intrinsic value, price action and compounding from a single page.
-                </p>
-                <a class="pd-button pd-button-primary" href="./stock_picker" target="_self">
-                    Start researching stocks <span aria-hidden="true">→</span>
-                </a>
-            </div>
-        </section>
-
-        <footer class="pd-footer">
-            <span>Data may be delayed or contain errors. Verify with official sources; Panen Dividen is not investment advice and does not guarantee results.</span>
-            <nav class="pd-footer-links" aria-label="Community and support links">
+        <footer class="pd-end">
+            <div class="pd-end-row">
+                <img src="{wordmark}" alt="Panen Dividen" loading="lazy">
                 <a href="https://www.reddit.com/r/panendividen" target="_blank" rel="noreferrer">Community</a>
                 <a href="https://github.com/mitbal/harvest/issues" target="_blank" rel="noreferrer">Feedback</a>
                 <a href="https://blog.panendividen.com?utm_source=pd_web&amp;utm_medium=home_footer" target="_blank" rel="noreferrer">Blog</a>
-                <a href="https://trakteer.id/mitbal" target="_blank" rel="noreferrer">Support</a>
-            </nav>
+                <a href="{'#pd-premium' if supporter else '#pd-plans'}">Support</a>
+                <a href="#pd-top">Back to top {icon('arrow-up')}</a>
+            </div>
+            <p>
+                Data may be delayed or contain errors. Verify with official sources. Panen Dividen is not
+                investment advice, and historical results do not guarantee future returns.
+            </p>
         </footer>
     </main>
     '''
 )
 
-# Plain <a href="./page"> links force a full reload, which starts a new Streamlit
-# session (losing session_state and minting a new visitor_id). Route in-app links
-# through the matching sidebar nav link so Streamlit navigates client-side.
-# Falls back to the normal reload when no matching nav link is in the DOM.
+# One set of listeners for the whole session, bound on the document (reruns replace the page's DOM).
+# - Plain <a href="./page"> links force a full reload, which starts a new Streamlit session (losing
+#   session_state and minting a new visitor_id). In-app links go through the matching sidebar nav link so
+#   Streamlit navigates client-side, falling back to the normal reload when there is none.
+# - st.html's sanitizer drops target attributes, so external links are opened in a new tab here.
+# - In-page links (#pd-...) scroll without touching the URL.
+# - The tool tabs, their page clips and the plan dialogs.
 st.html(
     '''
     <script>
     if (!window.__pdHomeNavBound) {
         window.__pdHomeNavBound = true;
         const slugOf = (href) => new URL(href, window.location.href).pathname.split('/').filter(Boolean).pop() || '';
+
+        const openTab = (box, index) => {
+            box.querySelectorAll('.pd-switch button').forEach((b) => {
+                const on = b.dataset.tab === index;
+                b.classList.toggle('is-on', on);
+                b.setAttribute('aria-pressed', on ? 'true' : 'false');
+                const bar = b.querySelector('.pd-tab-progress');
+                if (on && bar) {
+                    bar.style.animation = 'none';
+                    void bar.offsetWidth;   // start the bar over
+                    bar.style.animation = '';
+                }
+            });
+            box.querySelectorAll('.pd-feature').forEach((panel) => {
+                const on = panel.dataset.panel === index;
+                panel.hidden = !on;
+                panel.classList.remove('is-entering');
+                if (!on) return;
+                void panel.offsetWidth;   // restart the entrance animation
+                panel.classList.add('is-entering');
+                // The clip starts from the top, and the bar waits until it is playing (see 'playing' below)
+                const video = panel.querySelector('video');
+                if (video) {
+                    try { video.currentTime = 0; } catch (e) { /* not loaded yet */ }
+                    if (box.dataset.auto) box.classList.add('is-buffering');
+                }
+            });
+        };
+
+        // A clip started playing, or could not load: let its tab's bar run
+        const release = (event) => {
+            const box = event.target.closest && event.target.closest('.pd-home .pd-switchbox');
+            if (box) box.classList.remove('is-buffering');
+        };
+        document.addEventListener('playing', release, true);
+        document.addEventListener('error', release, true);
+
+        // The bar under the open tab is full: open the next tab, back to the first after the last
+        document.addEventListener('animationend', (event) => {
+            if (event.animationName !== 'pd-tab-progress') return;
+            const box = event.target.closest('.pd-switchbox[data-auto="on"]');
+            if (!box) return;
+            const tabs = Array.from(box.querySelectorAll('.pd-switch button[data-tab]'));
+            const current = tabs.findIndex((b) => b.classList.contains('is-on'));
+            openTab(box, tabs[(current + 1) % tabs.length].dataset.tab);
+        });
+
         document.addEventListener('click', (event) => {
-            if (event.defaultPrevented || event.button !== 0 ||
-                event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+            if (event.defaultPrevented || event.button !== 0) return;
+            if (!event.target.closest('.pd-home')) return;
+
+            const tab = event.target.closest('.pd-switch button[data-tab]');
+            if (tab) {
+                // A picked tab opens with a fresh bar, and the rotation carries on from there
+                openTab(tab.closest('.pd-switchbox'), tab.dataset.tab);
                 return;
             }
-            // st.html's sanitizer drops target attributes, so match relative hrefs.
-            const link = event.target.closest('.pd-home a[href^="./"]');
-            if (!link) {
+
+            const opener = event.target.closest('[data-dialog-open]');
+            if (opener) {
+                const dialog = document.getElementById(opener.dataset.dialogOpen);
+                if (dialog && dialog.showModal) dialog.showModal();
                 return;
             }
-            const slug = slugOf(link.getAttribute('href'));
+            if (event.target.closest('[data-dialog-close]')) {
+                event.target.closest('dialog').close();
+                return;
+            }
+            // A click on the backdrop lands on the dialog element itself
+            if (event.target.tagName === 'DIALOG') {
+                event.target.close();
+                return;
+            }
+
+            const link = event.target.closest('a[href]');
+            if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            const href = link.getAttribute('href');
+            if (href.startsWith('#')) {
+                const target = document.getElementById(href.slice(1));
+                if (target) {
+                    event.preventDefault();
+                    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
+                return;
+            }
+            if (/^https?:/.test(href)) {
+                event.preventDefault();
+                window.open(href, '_blank', 'noopener');
+                return;
+            }
+            if (!href.startsWith('./')) return;
+            const slug = slugOf(href);
             const navLink = Array.from(document.querySelectorAll('[data-testid="stSidebarNavLink"]'))
                 .find((a) => slugOf(a.getAttribute('href')) === slug);
-            if (!navLink) {
-                return;
-            }
+            if (!navLink) return;
             event.preventDefault();
             navLink.click();
         });
+
     }
 
-    // Trading demo clip: play only while on screen, never for reduced motion (the poster stays),
-    // and keep a visible pause button. Bound per element since reruns replace the DOM.
-    (function bindTradeDemo(tries) {
-        const video = document.querySelector('.pd-home .pd-trade-demo video');
-        if (!video) {
-            if (tries < 30) setTimeout(() => bindTradeDemo(tries + 1), 100);
+    // Rotating tabs only run while their cards are on screen, so a visitor scrolling down starts at the first.
+    // Bound per element since reruns replace the DOM.
+    (function bindRotation(tries) {
+        const boxes = document.querySelectorAll('.pd-home .pd-switchbox[data-auto]');
+        if (!boxes.length) {
+            if (tries < 30) setTimeout(() => bindRotation(tries + 1), 100);
             return;
         }
-        if (video.dataset.bound) return;
-        video.dataset.bound = '1';
-        const toggle = video.parentElement.querySelector('.pd-trade-demo-toggle');
-        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
-        let userPaused = reduced.matches;
-        let onScreen = false;
-        video.muted = true;
-        const label = () => {
-            if (!toggle) return;
-            toggle.hidden = false;
-            toggle.textContent = video.paused ? 'Play' : 'Pause';
-            toggle.setAttribute('aria-label', (video.paused ? 'Play' : 'Pause') + ' the Dividend Play walkthrough');
-        };
-        const sync = () => {
-            if (onScreen && !userPaused) {
-                video.play().then(label).catch(label);
-            } else if (!video.paused) {
-                video.pause();
+        boxes.forEach((box) => {
+            if (box.dataset.bound) return;
+            box.dataset.bound = '1';
+            if (!('IntersectionObserver' in window)) {
+                box.classList.add('is-visible');
+                return;
             }
-            label();
-        };
-        video.addEventListener('play', label);
-        video.addEventListener('pause', label);
-        if (toggle) {
-            toggle.addEventListener('click', () => {
-                userPaused = !video.paused;
-                if (!userPaused) onScreen = true;
-                sync();
-            });
-        }
-        reduced.addEventListener('change', () => { userPaused = reduced.matches; sync(); });
-        if ('IntersectionObserver' in window) {
             new IntersectionObserver((entries) => {
-                onScreen = entries[0].isIntersecting;
-                sync();
-            }, { threshold: 0.4 }).observe(video);
-        } else {
-            onScreen = true;
-            sync();
+                box.classList.toggle('is-visible', entries[0].isIntersecting);
+            }, { threshold: 0.5 }).observe(box);
+        });
+    })(0);
+
+    // Page clips: each plays only while on screen (a clip in a closed tab counts as off screen), never on its own
+    // for reduced motion (the poster stays, and Play starts it), and has a pause button. Pausing a clip also holds
+    // its tab's bar. Bound per element since reruns replace the DOM.
+    (function bindClips(tries) {
+        const videos = document.querySelectorAll('.pd-home .pd-clip video');
+        if (!videos.length) {
+            if (tries < 30) setTimeout(() => bindClips(tries + 1), 100);
+            return;
         }
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+        videos.forEach((video) => {
+            if (video.dataset.bound) return;
+            video.dataset.bound = '1';
+            video.muted = true;
+            const toggle = video.parentElement.querySelector('.pd-clip-toggle');
+            const box = video.closest('.pd-switchbox');
+            let userPaused = reduced.matches;
+            let onScreen = false;
+            const label = () => {
+                if (!toggle) return;
+                toggle.hidden = false;
+                toggle.textContent = video.paused ? 'Play' : 'Pause';
+                toggle.classList.toggle('is-paused', video.paused && onScreen);
+                toggle.setAttribute('aria-label', (video.paused ? 'Play ' : 'Pause ') + video.getAttribute('aria-label'));
+            };
+            const sync = () => {
+                if (onScreen && !userPaused) {
+                    video.play().then(label).catch(() => {
+                        // Autoplay refused: show the poster and let the bar run anyway
+                        if (box) box.classList.remove('is-buffering');
+                        label();
+                    });
+                } else if (!video.paused) {
+                    video.pause();
+                }
+                label();
+            };
+            video.addEventListener('play', label);
+            video.addEventListener('pause', label);
+            if (toggle) {
+                toggle.addEventListener('click', () => {
+                    userPaused = !video.paused;
+                    if (userPaused && box && box.dataset.auto) box.classList.add('is-buffering');
+                    if (!userPaused) onScreen = true;
+                    sync();
+                });
+            }
+            reduced.addEventListener('change', () => { userPaused = reduced.matches; sync(); });
+            if ('IntersectionObserver' in window) {
+                new IntersectionObserver((entries) => {
+                    onScreen = entries[0].isIntersecting;
+                    sync();
+                }, { threshold: 0.4 }).observe(video);
+            } else {
+                onScreen = true;
+                sync();
+            }
+        });
     })(0);
     </script>
     ''',

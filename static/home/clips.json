@@ -1,0 +1,35 @@
+{
+  "calendar": {
+    "duration": 7.4
+  },
+  "comparison": {
+    "duration": 6.8
+  },
+  "dividend_play": {
+    "duration": 9.6
+  },
+  "heatmap": {
+    "duration": 6.3
+  },
+  "mytrades": {
+    "duration": 5.6
+  },
+  "portfolio": {
+    "duration": 6.3
+  },
+  "screener": {
+    "duration": 7
+  },
+  "simulator": {
+    "duration": 6.8
+  },
+  "swing": {
+    "duration": 5.6
+  },
+  "timing": {
+    "duration": 6.8
+  },
+  "value": {
+    "duration": 5.6
+  }
+}
