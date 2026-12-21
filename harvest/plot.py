@@ -964,12 +964,14 @@ CALENDAR_DATE_COLOR = '#000000'
 CALENDAR_CLOSED_COLOR = '#ED2939'
 
 
-def month_plot(dates, values, labels=None, month=1, closed_dates=None, show_date=True, width=250, height=None, **kwargs):
+def month_plot(dates, values, labels=None, month=1, closed_dates=None, show_date=True, width=250, height=None,
+               date_font_size=None, **kwargs):
     """lesley.month_plot whose date numbers are red on weekends and on closed_dates (e.g. exchange holidays).
 
     closed_dates is a list of dates, or a {date: name} dict whose names show as a tooltip on those days.
     The date layer mirrors lesley 0.4.0's grid: a fixed 7x6 cell grid with square cells of
     min(width / 7, height / 6), so width and height are upper bounds, not the drawn size.
+    date_font_size overrides the date numbers' size, which otherwise shrinks with the width.
     """
     chart = lesley.month_plot(dates, values, labels=labels, month=month, width=width, height=height,
                               show_date=False, **kwargs)
@@ -1007,7 +1009,7 @@ def month_plot(dates, values, labels=None, month=1, closed_dates=None, show_date
     while len(weeks) < 6:
         weeks.append(f'_lesley_empty_week_{len(weeks)}')
     cell_size = min(width / len(days), (height or int(width * 0.8)) / len(weeks))
-    font_size = min(width / 20, cell_size * 0.6)
+    font_size = date_font_size or min(width / 20, cell_size * 0.6)
 
     x = alt.X('days:N', sort=days, scale=alt.Scale(domain=days, paddingInner=0.1, paddingOuter=0.05))
     y = alt.Y('weeks:N', scale=alt.Scale(domain=weeks, paddingInner=0.1, paddingOuter=0.05))
@@ -1110,7 +1112,7 @@ def plot_dividend_month(div_df, month, sl='JKSE', closed_dates=None, width=340, 
     return style_calendar_chart(chart)
 
 
-def _calendar_legend(sl='JKSE'):
+def _calendar_legend(sl='JKSE', swatch_width=46):
     """Color key for the calendar heatmap: one swatch per yield breakpoint (unconfigured, for composing)."""
     domain = dividend_calendar_domain(sl)
     colors = lesley.color_palette(size=len(domain), color_range=DIVIDEND_CALENDAR_COLORS)
@@ -1132,7 +1134,7 @@ def _calendar_legend(sl='JKSE'):
     label = base.mark_text(fontSize=10, fontWeight=600, baseline='middle').encode(
         y=alt.value(10), text='label:N', color=alt.Color('text_color:N', scale=None),
     )
-    return (swatch + label).properties(width=46 * len(domain), height=20)
+    return (swatch + label).properties(width=swatch_width * len(domain), height=20)
 
 
 def plot_dividend_calendar_legend(sl='JKSE'):
@@ -1140,10 +1142,12 @@ def plot_dividend_calendar_legend(sl='JKSE'):
     return _calendar_legend(sl).configure_view(stroke=None)
 
 
-def plot_dividend_calendar(div_df, sl='JKSE', closed_dates=None, width=250, height=None, title=None, legend=False):
+def plot_dividend_calendar(div_df, sl='JKSE', closed_dates=None, width=250, height=None, title=None, legend=False,
+                           columns=4, date_font_size=None):
     """Full year as a 4x3 grid of months. With title/legend it is one self-explanatory image to share.
 
     width/height are per-month limits (see month_plot); the title and color key share one row below the grid.
+    columns=2 gives a 2x6 grid for phones, with the title stacked above a narrower color key.
     """
 
     domain = dividend_calendar_domain(sl)
@@ -1151,11 +1155,12 @@ def plot_dividend_calendar(div_df, sl='JKSE', closed_dates=None, width=250, heig
     values = _color_values(div_df, sl)
 
     # Built in one pass: chaining & and | deep-copies everything accumulated so far on each step
-    columns = []
-    for i in range(4):
+    rows = 12 // columns
+    grid = []
+    for i in range(columns):
         months = []
-        for j in range(3):
-            idx = (j*4)+i+1
+        for j in range(rows):
+            idx = (j*columns)+i+1
             months.append(month_plot(
                 div_df['date'],
                 values,
@@ -1168,21 +1173,24 @@ def plot_dividend_calendar(div_df, sl='JKSE', closed_dates=None, width=250, heig
                 width=width,
                 height=height,
                 closed_dates=closed_dates,
+                date_font_size=date_font_size,
             ))
-        columns.append(alt.vconcat(*months, spacing=6))
-    full_chart = alt.hconcat(*columns, spacing=10)
+        grid.append(alt.vconcat(*months, spacing=6))
+    full_chart = alt.hconcat(*grid, spacing=10)
+    narrow = columns <= 2
 
     # Title and color key share one row under the grid, which keeps the whole image within one screen
     footer = []
     if title:
         footer.append(alt.Chart(pd.DataFrame({'text': [title]})).mark_text(
             align='left', baseline='middle', fontSize=16, fontWeight=600, color=CHART_TEXT,
-        ).encode(text='text:N', x=alt.value(0), y=alt.value(10)).properties(width=320, height=20))
+        ).encode(text='text:N', x=alt.value(0), y=alt.value(10)).properties(width=280 if narrow else 320, height=20))
     if legend:
-        footer.append(_calendar_legend(sl))
+        footer.append(_calendar_legend(sl, swatch_width=40 if narrow else 46))
     if footer:
         # Each part keeps its own color scale: the key uses literal colors, the months the yield scale
-        full_chart = alt.vconcat(full_chart, alt.hconcat(*footer, spacing=24), spacing=6).resolve_scale(color='independent')
+        footer = alt.vconcat(*footer, spacing=6) if narrow else alt.hconcat(*footer, spacing=24)
+        full_chart = alt.vconcat(full_chart, footer, spacing=6).resolve_scale(color='independent')
     # Compact month titles and weekday labels (the app theme's 16px title + 16px offset is sized for
     # standalone charts) so the 4x3 grid stays within one screen
     return (

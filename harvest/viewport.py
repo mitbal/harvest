@@ -47,3 +47,16 @@ def remaining_viewport_height(key: str, *, reserve: int = 0, default: int = 640,
         on_available_change=lambda: None,
     )
     return max(minimum, int(current)) if current else default
+
+
+def is_phone() -> bool:
+    """
+    Whether the browser is a phone, from its User-Agent: iPhone and Android phone browsers send
+    "Mobi" (tablets don't). Known on the first run, unlike a measured width, so the page needs no
+    second rerun to switch layouts.
+    """
+    try:
+        user_agent = st.context.headers.get('User-Agent', '')
+    except Exception:
+        user_agent = ''
+    return 'Mobi' in user_agent

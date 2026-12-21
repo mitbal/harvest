@@ -16,6 +16,7 @@ from harvest import share
 from harvest.calendar_data import add_yield, decode_frame, market_holidays, project_to_next_year, syariah_symbols
 from harvest.calendar_grid import format_dividend
 from harvest.screener_table import table
+from harvest.viewport import is_phone
 from harvest.utils import setup_logging
 
 
@@ -44,6 +45,8 @@ st.html("""
     }
     @media (max-width: 640px) {
         [data-testid="stMainBlockContainer"] .st-key-pdx-card-cal-grid { padding: 14px 14px; }
+        /* Room for the phone's two-month-wide Full Year grid */
+        [data-testid="stMainBlockContainer"] .st-key-pdx-card-cal-year { padding: 12px 10px; }
     }
 </style>
 """)
@@ -162,7 +165,11 @@ def get_data_from_redis(key):
 # across sessions and must not be mutated. The arguments are hashed, so a data refresh or a change
 # of year, list or Syariah filter gives a new entry
 @st.cache_resource(max_entries=8, ttl=60*60, show_spinner=False)
-def full_year_chart(df, sl, closed_dates, title):
+def full_year_chart(df, sl, closed_dates, title, phone=False):
+    if phone:
+        return hp.plot_dividend_calendar(df, sl=sl, closed_dates=closed_dates, width=CALENDAR_PHONE_MONTH_WIDTH,
+                                         height=CALENDAR_PHONE_MONTH_HEIGHT, title=title, legend=True,
+                                         columns=2, date_font_size=CALENDAR_PHONE_DATE_FONT)
     return hp.plot_dividend_calendar(df, sl=sl, closed_dates=closed_dates, width=CALENDAR_MONTH_WIDTH,
                                      height=CALENDAR_MONTH_HEIGHT, title=title, legend=True)
 
@@ -346,6 +353,11 @@ def card_heading(title, note='', chip=''):
 # so the image starts higher and the 4x3 grid fits the first screen on taller windows
 CALENDAR_MONTH_WIDTH = 250
 CALENDAR_MONTH_HEIGHT = 192
+# Phones get a 2x6 grid instead: two 148px months side by side fit a 375px-wide screen inside the
+# card (21px square cells), with the date numbers kept at 10px instead of shrinking with the width
+CALENDAR_PHONE_MONTH_WIDTH = 148
+CALENDAR_PHONE_MONTH_HEIGHT = 128
+CALENDAR_PHONE_DATE_FONT = 10
 
 # Ticker after stock=, without the .JK suffix; allows class shares like BRK.B or BF-B
 TICKER_DISPLAY_PATTERN = r"[?&]stock=([A-Z0-9.\-]+?)(?:\.JK)?$"
@@ -487,10 +499,11 @@ if view_control == 'Full Year':
     # One fixed 4x3 image, color key and title underneath, so it can be screenshotted and shared as is.
     # Sized to fill the content width beside the open sidebar on a 1440px-wide (13" MacBook) window
     # while the whole grid still fits in one screen height
-    # In a white card like the other views, as wide as the image; the chart itself stays transparent
+    # In a white card like the other views, as wide as the image; the chart itself stays transparent.
+    # Phones get two months per row instead of four, so the grid fits the screen width
     with ui.card('cal-year', width='content'):
         st.altair_chart(
-            full_year_chart(df, sl, closed_dates, f'Dividend Calendar {projected_year} · {sl}'),
+            full_year_chart(df, sl, closed_dates, f'Dividend Calendar {projected_year} · {sl}', phone=is_phone()),
             width='content', theme=None,
         )
     # Below the image, so the grid still starts as high and fits the first screen. The image is the

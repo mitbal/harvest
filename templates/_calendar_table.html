@@ -1,16 +1,17 @@
+{#- On phones (base.html, max-width 640px) each row becomes a card; the roles keep it a table for screen readers. -#}
 <div class="tw">
-  <table>
-    <thead><tr><th>Ex-date</th><th>Cum date (batas beli)</th><th>Saham</th><th>Sektor</th><th class="num">Dividen per saham</th><th class="num">Yield</th><th>Status</th></tr></thead>
-    <tbody>
+  <table class="ev-table" role="table">
+    <thead role="rowgroup"><tr role="row"><th role="columnheader">Ex-date</th><th role="columnheader">Cum date (batas beli)</th><th role="columnheader">Saham</th><th role="columnheader">Sektor</th><th role="columnheader" class="num">Dividen per saham</th><th role="columnheader" class="num">Yield</th><th role="columnheader">Status</th></tr></thead>
+    <tbody role="rowgroup">
       {% for row in rows %}
-      <tr>
-        <td><time datetime="{{ row.iso }}">{{ row.ex_date }}</time></td>
-        <td>{{ row.cum_date }}</td>
-        <td>{% if row.url %}<a class="tk" data-i="{{ row.ticker[:2] }}" href="{{ row.url }}" title="Dividen {{ row.ticker }}">{{ row.ticker }}</a>{% else %}<span class="tk" data-i="{{ row.ticker[:2] }}">{{ row.ticker }}</span>{% endif %}</td>
-        <td>{{ row.sector or '-' }}</td>
-        <td class="num">{{ row.amount }}</td>
-        <td class="num strong">{{ row.yield }}</td>
-        <td><span class="pill {{ row.status_class }}">{{ row.status }}</span></td>
+      <tr role="row">
+        <td role="cell" class="c-ex" data-l="Ex-date"><time datetime="{{ row.iso }}">{{ row.ex_date }}</time></td>
+        <td role="cell" class="c-cum" data-l="Batas beli">{{ row.cum_date }}</td>
+        <td role="cell" class="c-tk">{% if row.url %}<a class="tk" data-i="{{ row.ticker[:2] }}" href="{{ row.url }}" title="Dividen {{ row.ticker }}">{{ row.ticker }}</a>{% else %}<span class="tk" data-i="{{ row.ticker[:2] }}">{{ row.ticker }}</span>{% endif %}</td>
+        <td role="cell" class="c-sec">{{ row.sector or '-' }}</td>
+        <td role="cell" class="c-amt num{% if row.amount != '-' %} per{% endif %}">{{ row.amount }}</td>
+        <td role="cell" class="c-yld num strong">{{ row.yield }}</td>
+        <td role="cell" class="c-st"><span class="pill {{ row.status_class }}">{{ row.status }}</span></td>
       </tr>
       {% endfor %}
     </tbody>

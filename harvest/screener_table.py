@@ -158,6 +158,23 @@ _CSS = """
 .cross { color: #c2410c; font-weight: 800; }
 
 .pdt-empty { margin: 0; padding: 28px 20px; text-align: center; color: #5c6d66; font-size: 14px; }
+
+/* Phones: the pinned rank (72px) and stock (260px) columns alone are wider than the screen, so
+   scrolling sideways showed nothing new. Here they take about 180px, leaving room for the next
+   columns; the company name is cut shorter and the score shows its number without the bar. */
+@media (max-width: 640px) {
+  .pdt-table th, .pdt-table td { padding-left: 10px; padding-right: 10px; }
+  .pdt-table thead th button { padding-left: 10px; padding-right: 10px; }
+  .pdt-table .c-rank { width: 24px; min-width: 24px; max-width: 24px; padding-left: 10px; padding-right: 6px; }
+  .pdt-table thead th.c-rank button { padding-left: 10px; padding-right: 6px; }
+  .pdt-table .c-sym { left: 40px; min-width: 0; max-width: 140px; }
+  .pdt.roomy .sym { gap: 8px; }
+  .pdt.roomy .logo, .pdt.roomy .ini { width: 26px; height: 26px; }
+  .pdt.roomy .ini { font-size: 10px; }
+  .sym-name, .pdt.roomy .sym-name { display: block; max-width: 96px; }
+  .track { display: none; }
+  .score .num { min-width: 0; }
+}
 """
 
 _JS = """

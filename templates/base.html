@@ -195,6 +195,24 @@
       .day { min-height: 64px; padding: 4px; border-radius: 8px; }
       .ev { font-size: 10.5px; padding: 1px 3px; }
       .topnav a { padding: 0 10px; }
+
+      /* Ex-date tables: one card per row, so the ticker and yield need no sideways scroll */
+      .ev-table, .ev-table tbody { display: block; }
+      .ev-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+      .ev-table tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; grid-template-areas: "tk tk yld" "sec sec amt" "ex cum st"; gap: 2px 12px; padding: 12px 14px; border-bottom: 1px solid var(--line-soft); }
+      .ev-table tbody tr:last-child { border-bottom: 0; }
+      .ev-table tbody tr:hover { background: #f7faf8; }
+      .ev-table td, .ev-table tbody tr:hover td { display: block; min-width: 0; padding: 0; border: 0; background: transparent; white-space: normal; }
+      .ev-table .c-tk { grid-area: tk; }
+      .ev-table .c-yld { grid-area: yld; align-self: center; font-size: 17px; }
+      .ev-table .c-sec { grid-area: sec; padding-left: 40px; font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .ev-table .c-amt { grid-area: amt; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+      .ev-table .c-amt.per::after { content: "/saham"; }
+      .ev-table .c-ex { grid-area: ex; }
+      .ev-table .c-cum { grid-area: cum; }
+      .ev-table .c-ex, .ev-table .c-cum { margin-top: 8px; font-size: 13px; font-weight: 700; }
+      .ev-table .c-ex::before, .ev-table .c-cum::before { content: attr(data-l); display: block; font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+      .ev-table .c-st { grid-area: st; align-self: end; justify-self: end; }
     }
   </style>
 </head>

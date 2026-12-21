@@ -28,6 +28,7 @@ from harvest import page_ui as ui
 from harvest import screens
 from harvest.screener_table import data_table, screener_table
 from harvest.utils import setup_logging
+from harvest.viewport import is_phone
 
 
 st.set_page_config(page_title='Dividend Ranking - Panen Dividen', layout='wide')
@@ -2210,6 +2211,17 @@ _TABLE_PRESETS = {
 _TABLE_PRESET_LABELS = {
     'Returns and risk': 'Returns',
 }
+# On phones only a column or two fits beside the pinned rank and stock, so yield and score come
+# first there and the wide sector and industry text goes last
+_PHONE_FIRST = ['yield', 'DScore']
+_PHONE_LAST = ['sector', 'industry']
+
+
+def phone_column_order(columns):
+    """A preset's columns reordered for phones: Rank, then yield and score, then the rest, sector and industry last."""
+    lead = [c for c in columns if c == 'Rank'] + [c for c in _PHONE_FIRST if c in columns]
+    tail = [c for c in _PHONE_LAST if c in columns]
+    return lead + [c for c in columns if c not in lead and c not in tail] + tail
 _keep = [c for c in _KEEP_COLS if c in final_df.columns]
 final_df = final_df[_keep]
 
@@ -2482,6 +2494,8 @@ with full_table_section:
         }
 
         column_order = [column for column in _TABLE_PRESETS[table_preset] if column in display_df.columns]
+        if is_phone():
+            column_order = phone_column_order(column_order)
         if len(display_df) < len(filtered_df):
             st.caption(
                 f'Showing {len(display_df):,} of {len(filtered_df):,} stocks. '
