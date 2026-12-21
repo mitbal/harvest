@@ -54,9 +54,9 @@ page_dividend_play = st.Page('apps/trading/dividend_play.py', title='Dividend Pl
 # Blog clicks are attributed on the blog side via UTM params; donation clicks are
 # tracked by the GA listener in prep_index_html.py, which watches every link.
 page_blog = st.Page('https://blog.panendividen.com?utm_source=pd_web&utm_medium=sidebar',
-                    title='Read the blog', icon=':material/auto_stories:')
-page_reddit = st.Page('https://reddit.com/r/panendividen', title='Join r/panendividen', icon=':material/forum:')
-page_trakteer = st.Page('https://trakteer.id/mitbal', title='Support on Trakteer', icon=':material/favorite:')
+                    title='Blog', icon=':material/auto_stories:')
+page_reddit = st.Page('https://reddit.com/r/panendividen', title='Reddit', icon=':material/forum:')
+page_trakteer = st.Page('https://trakteer.id/mitbal', title='Trakteer', icon=':material/favorite:')
 page_bmc = st.Page('https://buymeacoffee.com/mitbal', title='Buy me a coffee', icon=':material/coffee:')
 # The trading hub: open to everyone, the journal inside it is for supporters.
 # page_track_record = st.Page('apps/trading/track_record.py', title='Track Record', icon='🧾')
@@ -168,10 +168,14 @@ st.html("""
     /* GA event runner: no layout */
     [class*="st-key-hv-ga-"] { display: none !important; }
 
-    /* ---- Sidebar menu: light panel, small caps section labels, mint pill on the open page ---- */
-    [data-testid="stSidebarNavItems"] { padding-top: 0.5rem; }
+    /* ---- Sidebar menu: light panel, small caps section labels, mint pill on the open page ----
+       Sized so all sixteen links fit on a 768px-tall laptop screen without scrolling the sidebar:
+       a shorter header above the menu, 32px rows and tighter section gaps. */
+    [data-testid="stSidebarHeader"] { height: 2.75rem !important; margin-bottom: 0 !important; }
+    [data-testid="stSidebarNavItems"] { padding-top: 0.25rem; }
     [data-testid="stNavSectionHeader"] {
-        margin-top: 1.25rem;
+        margin-top: 0.7rem !important;
+        margin-bottom: 0.15rem !important;
         font-size: 0.75rem !important;
         font-weight: 800 !important;
         letter-spacing: 0.12em;
@@ -180,18 +184,21 @@ st.html("""
     }
     [data-testid="stNavSectionHeader"] * { font-weight: 800 !important; color: #5C6D66 !important; }
     [data-testid="stSidebarNavLink"] {
-        min-height: 2.6rem;
+        min-height: 2rem;
+        margin-top: 0 !important;
+        margin-bottom: 0 !important;
         padding-left: 0.75rem !important;
         padding-right: 0.75rem !important;
         border-radius: 12px !important;
         gap: 0.85rem !important;
     }
     [data-testid="stSidebarNavLink"] span {
-        font-size: 1rem !important;
+        font-size: 1.05rem !important;
+        line-height: 2rem !important;
         font-weight: 500 !important;
         color: #10251D !important;
     }
-    [data-testid="stSidebarNavLink"] [data-testid="stIconMaterial"] { color: #3C5148 !important; }
+    [data-testid="stSidebarNavLink"] [data-testid="stIconMaterial"] { color: #3C5148 !important; font-size: 1.3rem !important; }
     [data-testid="stSidebarNavLink"]:hover { background-color: #F1F5F3 !important; }
     [data-testid="stSidebarNavLink"][aria-current="page"] { background-color: #E3F1EB !important; }
     [data-testid="stSidebarNavLink"][aria-current="page"] span,
