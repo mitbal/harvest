@@ -406,11 +406,23 @@ def compute_div_score(
     return frame[features]
 
 
-def _load_company_profiles(exchange: str) -> tuple[pd.DataFrame, list[str]]:
+def _load_company_profiles(
+    exchange: str, data_dir: Optional[Path] = None
+) -> tuple[pd.DataFrame, list[str]]:
+    """Profiles and symbols of every actively traded stock.
+
+    FMP's list lacks some IDX stocks, so any stock with a dividend file in the
+    Daguerreo snapshot ``data_dir`` is added; ``get_company_profile`` gets those
+    profiles from Yahoo Finance.
+    """
     stocks = hd.get_all_idx_stocks() if exchange == "jkse" else hd.get_all_sp500_stocks()
     if stocks.empty or "symbol" not in stocks.columns:
         raise RuntimeError(f"No stock symbols found for {exchange}")
     stock_list = stocks["symbol"].dropna().astype(str).drop_duplicates().tolist()
+    unlisted = []
+    if data_dir is not None:
+        unlisted = sorted(set(hd.snapshot_dividend_symbols(data_dir)) - set(stock_list))
+        stock_list += unlisted
     profiles = hd.get_company_profile(stock_list)
     if profiles.empty:
         raise RuntimeError(f"No company profiles found for {exchange}")
@@ -418,6 +430,11 @@ def _load_company_profiles(exchange: str) -> tuple[pd.DataFrame, list[str]]:
         profiles = profiles.set_index("symbol")
     profiles.index.name = "symbol"
     profiles.index = profiles.index.astype(str)
+    if unlisted:
+        missing = sorted(set(unlisted) - set(profiles.index))
+        logger.info("Added %s dividend payers missing from FMP", len(unlisted) - len(missing))
+        if missing:
+            logger.warning("Dividend payers left out, no profile on FMP or Yahoo: %s", ", ".join(missing))
     profiles = profiles[
         profiles.index.isin(stock_list)
         & profiles["isActivelyTrading"].fillna(False).eq(True)
@@ -447,26 +464,24 @@ def _add_state_owned_status(profiles: pd.DataFrame) -> pd.DataFrame:
 
 
 def download_fundamentals(
-    exchange: str, stock_list: list[str], max_concurrency: int
+    exchange: str, stock_list: list[str], max_concurrency: int, data_dir: Optional[Path] = None
 ) -> tuple[dict, dict, dict, dict]:
     """Dividends and financials for every stock, plus their download summaries.
 
-    JKSE reads both from one Daguerreo snapshot; S&P 500 calls FMP per stock.
+    JKSE reads both from the Daguerreo snapshot ``data_dir``; S&P 500 calls FMP per stock.
     """
-    with contextlib.ExitStack() as stack:
-        if exchange == "jkse":
-            data_dir = stack.enter_context(hd.daguerreo_snapshot())
-            dividend_function = partial(download_single_dividend, data_dir=data_dir)
-            financial_function = partial(download_single_financial, data_dir=data_dir)
-        else:
-            dividend_function = download_single_us_dividend
-            financial_function = download_single_us_financial
-        dividends, dividend_summary = download_data(
-            stock_list, dividend_function, "dividend", max_concurrency
-        )
-        financials, financial_summary = download_data(
-            stock_list, financial_function, "financial", max_concurrency
-        )
+    if exchange == "jkse":
+        dividend_function = partial(download_single_dividend, data_dir=data_dir)
+        financial_function = partial(download_single_financial, data_dir=data_dir)
+    else:
+        dividend_function = download_single_us_dividend
+        financial_function = download_single_us_financial
+    dividends, dividend_summary = download_data(
+        stock_list, dividend_function, "dividend", max_concurrency
+    )
+    financials, financial_summary = download_data(
+        stock_list, financial_function, "financial", max_concurrency
+    )
     return dividends, dividend_summary, financials, financial_summary
 
 
@@ -504,11 +519,12 @@ def run_daily(
 
     started_at = datetime.now()
     logger.info("Starting daily pipeline for %s", exchange)
-    profiles, active_stocks = _load_company_profiles(exchange)
-
-    dividends, dividend_summary, financials, financial_summary = download_fundamentals(
-        exchange, active_stocks, max_concurrency
-    )
+    snapshot = hd.daguerreo_snapshot() if exchange == "jkse" else contextlib.nullcontext()
+    with snapshot as data_dir:
+        profiles, active_stocks = _load_company_profiles(exchange, data_dir)
+        dividends, dividend_summary, financials, financial_summary = download_fundamentals(
+            exchange, active_stocks, max_concurrency, data_dir
+        )
 
     historical_summary = run_historical_pipeline(
         exchange=exchange,

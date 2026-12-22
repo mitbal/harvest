@@ -47,6 +47,50 @@ class TestMarketDataSources:
             actions=True,
         )
 
+    YAHOO_INFO = {
+        "regularMarketPrice": 334.0, "marketCap": 41_666_000_000_000, "longName": "PT Chandra Daya Investasi TBK.",
+        "sector": "Utilities", "industry": "Utilities - Regulated Electric", "averageVolume": 59_587_061,
+        "currency": "IDR", "quoteType": "EQUITY", "firstTradeDateMilliseconds": 1752026400000,
+    }
+
+    @patch("yfinance.Ticker")
+    def test_idx_profile_missing_from_fmp_comes_from_yahoo(self, ticker_mock):
+        ticker_mock.return_value.info = {**self.YAHOO_INFO, "regularMarketTime": hd.time.time()}
+        fmp = self._response(200, '[{"symbol": "BBCA.JK", "price": 9500}]')
+
+        with patch("harvest.data.requests.get", return_value=fmp), \
+                patch.object(hd, "_yahoo_profile_cache", {}):
+            result = hd.get_company_profile(["BBCA.JK", "CDIA.JK", "AAPL"], api_key="secret")
+
+        # Only the missing IDX stock is looked up on Yahoo
+        ticker_mock.assert_called_once_with("CDIA.JK")
+        assert result.index.tolist() == ["BBCA.JK", "CDIA.JK"]
+        assert result.loc["CDIA.JK", "price"] == 334
+        assert result.loc["CDIA.JK", "mktCap"] == 41_666_000_000_000
+        assert result.loc["CDIA.JK", "ipoDate"] == "2025-07-09"
+        assert result.loc["CDIA.JK", "isActivelyTrading"]
+
+    @patch("yfinance.Ticker")
+    def test_yahoo_profile_with_an_old_last_trade_is_not_active(self, ticker_mock):
+        ticker_mock.return_value.info = {**self.YAHOO_INFO, "regularMarketTime": 1_600_000_000}
+
+        with patch.object(hd, "_yahoo_profile_cache", {}):
+            assert hd._yahoo_profile("CDIA.JK")["isActivelyTrading"] is False
+
+    @patch("yfinance.Ticker")
+    def test_idx_prices_missing_from_fmp_come_from_yahoo_newest_first(self, ticker_mock):
+        ticker_mock.return_value.history.return_value = pd.DataFrame({
+            "Open": [330.0, 338.0], "High": [340.0, 340.0], "Low": [328.0, 332.0],
+            "Close": [338.0, 334.0], "Adj Close": [338.0, 334.0], "Volume": [100, 200],
+        }, index=pd.DatetimeIndex(["2026-12-21", "2026-12-22"], tz="Asia/Jakarta", name="Date"))
+
+        with patch("harvest.data.requests.get", return_value=self._response(200, "{}")):
+            result = hd.get_daily_stock_price("CDIA.JK", api_key="secret", start_from="2026-12-20")
+
+        assert result["date"].tolist() == ["2026-12-22", "2026-12-21"]
+        assert result["close"].tolist() == [334.0, 338.0]
+        assert result["volume"].tolist() == [200, 100]
+
     def test_fmp_profile_retries_rate_limit_then_succeeds(self):
         """A 429 from /profile is retried (honouring Retry-After) instead of failing the caller."""
         ok = self._response(200, '[{"symbol": "BBCA.JK", "price": 9500}]')
@@ -638,6 +682,22 @@ class TestCalcFinStats:
         stats = hd.calc_fin_stats(fin_df, target_currency="IDR")
         assert "median_2y_revenue_growth" in stats
         assert "revenue_growth_TTM" in stats
+
+    def test_newly_listed_stock_gets_ttm_values_without_growth(self):
+        fin = pd.DataFrame({
+            "date": ["2026-09-30", "2026-06-30", "2026-03-31", "2025-12-31", "2025-09-30"],
+            "revenue": [100.0] * 5,
+            "netIncome": [10.0] * 5,
+            "reportedCurrency": ["IDR"] * 5,
+        })
+
+        stats = hd.calc_fin_stats(fin, target_currency="IDR")
+
+        assert stats["earningTTM"] == 40
+        assert stats["revenueTTM"] == 400
+        assert np.isnan(stats["revenue_growth_TTM"])
+        assert np.isnan(stats["trim_mean_10y_revenue_growth"])
+        assert stats["cagr_5y_revenue"] is None
 
     def test_median_profit_margin_present(self, fin_df):
         stats = hd.calc_fin_stats(fin_df, target_currency="IDR")

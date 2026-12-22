@@ -70,6 +70,12 @@ def _load_local_cache(path: Path) -> pd.DataFrame:
         return pd.DataFrame()
 
 
+def symbols_without_history(exchange: str, symbols: list[str]) -> set[str]:
+    """The ``symbols`` that have no rows yet in the exchange's R2 price file."""
+    stored = prices.read_prices(exchange, symbols=symbols, columns=())
+    return set(symbols) - set(stored["symbol"])
+
+
 def write_to_r2(exchange: str, new_frame: pd.DataFrame, mode: str) -> int:
     """Merge new rows into the exchange's R2 price file; returns the stored row count."""
     if mode == "backfill":
@@ -96,7 +102,8 @@ def run_historical_pipeline(
     """Fetch historical prices and merge them into the R2 price history.
 
     Incremental mode refetches the last 7 days (or from ``start_date``) and
-    merges them into the stored history; backfill rebuilds it from 2010.
+    merges them into the stored history; a stock with no stored history yet is
+    fetched from 2010. Backfill rebuilds every stock from 2010.
     """
     if exchange not in {"jkse", "sp500"}:
         raise ValueError("exchange must be either 'jkse' or 'sp500'")
@@ -116,6 +123,12 @@ def run_historical_pipeline(
     if not selected_symbols:
         raise RuntimeError(f"No stock symbols found for {exchange}")
 
+    new_symbols = set()
+    if mode == "incremental" and start_date is None:
+        new_symbols = symbols_without_history(exchange, selected_symbols)
+        if new_symbols:
+            logger.info("Fetching full price history for %s new symbols", len(new_symbols))
+
     if start_date is None:
         start_date = (
             BACKFILL_START_DATE
@@ -127,7 +140,11 @@ def run_historical_pipeline(
     failed_symbols = []
     with ThreadPoolExecutor(max_workers=max_concurrency) as executor:
         futures = {
-            executor.submit(_fetch_with_retries, symbol, start_date): symbol
+            executor.submit(
+                _fetch_with_retries,
+                symbol,
+                BACKFILL_START_DATE if symbol in new_symbols else start_date,
+            ): symbol
             for symbol in selected_symbols
         }
         for future in as_completed(futures):

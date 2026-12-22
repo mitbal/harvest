@@ -150,17 +150,14 @@ def _write_snapshot(root):
     )
 
 
-def test_download_fundamentals_reads_jkse_from_one_snapshot(tmp_path):
+def test_download_fundamentals_reads_jkse_from_the_snapshot(tmp_path):
     _write_snapshot(tmp_path)
 
-    with patch.object(
-        daily_data.hd, "daguerreo_snapshot", return_value=nullcontext(tmp_path)
-    ) as snapshot, patch.object(daily_data.hd.requests, "get") as get:
+    with patch.object(daily_data.hd.requests, "get") as get:
         dividends, dividend_summary, financials, financial_summary = (
-            daily_data.download_fundamentals("jkse", ["PAYS.JK", "NODATA.JK"], 2)
+            daily_data.download_fundamentals("jkse", ["PAYS.JK", "NODATA.JK"], 2, tmp_path)
         )
 
-    snapshot.assert_called_once_with()
     get.assert_not_called()
     assert dividends["PAYS.JK"]["adjDividend"].tolist() == [170]
     assert financials["PAYS.JK"]["netIncome"].tolist() == [12, 10]
@@ -170,15 +167,14 @@ def test_download_fundamentals_reads_jkse_from_one_snapshot(tmp_path):
     assert financial_summary["failed_symbols"] == ["NODATA.JK"]
 
 
-def test_download_fundamentals_skips_snapshot_for_sp500():
-    with patch.object(daily_data.hd, "daguerreo_snapshot") as snapshot, patch.object(
+def test_download_fundamentals_uses_fmp_for_sp500():
+    with patch.object(
         daily_data, "download_single_us_dividend", return_value=pd.DataFrame({"x": [1]})
     ), patch.object(
         daily_data, "download_single_us_financial", return_value=pd.DataFrame({"x": [1]})
     ):
         dividends, _, financials, _ = daily_data.download_fundamentals("sp500", ["AAPL"], 1)
 
-    snapshot.assert_not_called()
     assert list(dividends) == list(financials) == ["AAPL"]
 
 
@@ -296,6 +292,25 @@ def test_load_company_profiles_keeps_only_listed_active_stocks():
     get_profiles.assert_called_once_with(["ACTIVE", "INACTIVE"])
     assert result.index.tolist() == ["ACTIVE"]
     assert symbols == ["ACTIVE"]
+
+
+def test_load_company_profiles_adds_dividend_payers_missing_from_fmp(tmp_path, caplog):
+    folder = tmp_path / "jkse" / "dividends"
+    folder.mkdir(parents=True)
+    for ticker in ("BBRI", "CDIA", "GONE"):
+        (folder / f"{ticker}.csv").write_text("ex_date,dividend\n2026-01-12,1.34\n")
+    profiles = pd.DataFrame({"symbol": ["BBRI.JK", "CDIA.JK"], "isActivelyTrading": [True, True]})
+
+    with patch.object(
+        daily_data.hd, "get_all_idx_stocks", return_value=pd.DataFrame({"symbol": ["BBRI.JK"]})
+    ), patch.object(
+        daily_data.hd, "get_company_profile", return_value=profiles
+    ) as get_profiles:
+        _, symbols = daily_data._load_company_profiles("jkse", tmp_path)
+
+    get_profiles.assert_called_once_with(["BBRI.JK", "CDIA.JK", "GONE.JK"])
+    assert symbols == ["BBRI.JK", "CDIA.JK"]
+    assert "GONE.JK" in caplog.text
 
 
 def test_store_frames_to_redis_uses_one_transaction():

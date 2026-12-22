@@ -6,8 +6,10 @@ import random
 import tarfile
 import threading
 import datetime
+import logging
 import tempfile
 import contextlib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import requests
 from requests.adapters import HTTPAdapter
@@ -18,6 +20,8 @@ session.mount('https://', adapter)
 session.mount('http://', adapter)
 requests.get = session.get
 from typing import Dict
+
+logger = logging.getLogger(__name__)
 
 _DAGUERREO_DATA_BASE = 'https://cdn.jsdelivr.net/gh/mitbal/daguerreo-data@main'
 _DAGUERREO_TARBALL_URL = 'https://codeload.github.com/mitbal/daguerreo-data/tar.gz/refs/heads/main'
@@ -31,6 +35,13 @@ _FMP_MAX_RETRY_AFTER = 30.0
 _API_KEY_PATTERN = re.compile(r'(apikey=)[^&\s]+', re.IGNORECASE)
 # Indirection so tests can skip real waits without patching time.sleep globally.
 _fmp_sleep = time.sleep
+_YAHOO_PROFILE_TTL = 60 * 60
+_YAHOO_PROFILE_WORKERS = 8
+_YAHOO_RETRY_DELAY = 2.0
+# A stock whose last trade is older than this counts as not actively trading.
+_YAHOO_STALE_AFTER = 30 * 24 * 60 * 60
+# symbol -> (time fetched, profile dict or None when Yahoo has no such stock)
+_yahoo_profile_cache: dict = {}
 
 
 def redact_api_key(text):
@@ -150,6 +161,11 @@ def _read_dag_snapshot_file(data_dir, relative_path):
     text = path.read_text()
     return text if text.strip() else None
 
+
+def snapshot_dividend_symbols(data_dir):
+    """Sorted IDX symbols (``BBRI.JK``) that have a dividend file in a daguerreo_snapshot."""
+    return sorted(f'{path.stem}.JK' for path in (Path(data_dir) / 'jkse/dividends').glob('*.csv'))
+
 # from datetime import datetime, timedelta
 
 import numpy as np
@@ -197,7 +213,75 @@ def get_all_sp500_stocks(api_key=None):
     return sp_df
 
 
+def _fetch_yahoo_profile(stock):
+    """FMP-style profile of one stock from Yahoo Finance, or None when Yahoo has no price or market cap."""
+    import yfinance as yf
+
+    info = yf.Ticker(stock).info or {}
+    price, market_cap = info.get('regularMarketPrice'), info.get('marketCap')
+    if not price or not market_cap:
+        return None
+
+    first_trade = info.get('firstTradeDateMilliseconds')
+    # Yahoo's timestamps are UTC; IDX trades 02:00-09:00 UTC, so the date is the same in Jakarta
+    ipo_date = pd.Timestamp(first_trade, unit='ms').strftime('%Y-%m-%d') if first_trade else None
+    last_trade = info.get('regularMarketTime')
+    low, high = info.get('fiftyTwoWeekLow'), info.get('fiftyTwoWeekHigh')
+    return {
+        'symbol': stock,
+        'price': price,
+        'beta': info.get('beta'),
+        'volAvg': info.get('averageVolume'),
+        'mktCap': int(market_cap),
+        'lastDiv': info.get('dividendRate') or 0,
+        'range': f'{low:g}-{high:g}' if low and high else None,
+        'changes': info.get('regularMarketChange') or 0,
+        'companyName': info.get('longName') or info.get('shortName') or stock,
+        'currency': info.get('currency') or 'IDR',
+        'exchange': 'Indonesia Stock Exchange',
+        'exchangeShortName': 'JKT',
+        'sector': info.get('sector'),
+        'industry': info.get('industry'),
+        'website': info.get('website'),
+        'description': info.get('longBusinessSummary'),
+        'fullTimeEmployees': info.get('fullTimeEmployees'),
+        'country': 'ID',
+        'ipoDate': ipo_date,
+        'isEtf': info.get('quoteType') == 'ETF',
+        'isFund': info.get('quoteType') == 'MUTUALFUND',
+        'isAdr': False,
+        'isActivelyTrading': bool(last_trade) and time.time() - last_trade < _YAHOO_STALE_AFTER,
+    }
+
+
+def _yahoo_profile(stock):
+    """Cached ``_fetch_yahoo_profile``; None when Yahoo doesn't know the stock or keeps failing."""
+    cached = _yahoo_profile_cache.get(stock)
+    if cached and time.time() - cached[0] < _YAHOO_PROFILE_TTL:
+        return cached[1]
+    try:
+        try:
+            profile = _fetch_yahoo_profile(stock)
+        except Exception:
+            _fmp_sleep(_YAHOO_RETRY_DELAY)
+            profile = _fetch_yahoo_profile(stock)
+    except Exception as exc:
+        logger.warning('Yahoo profile failed for %s: %s', stock, exc)
+        return None
+    _yahoo_profile_cache[stock] = (time.time(), profile)
+    return profile
+
+
+def _yahoo_profiles(stocks):
+    """Yahoo profiles of the ``stocks`` it knows, fetched in parallel."""
+    if not stocks:
+        return []
+    with ThreadPoolExecutor(max_workers=_YAHOO_PROFILE_WORKERS) as executor:
+        return [profile for profile in executor.map(_yahoo_profile, stocks) if profile]
+
+
 def get_company_profile(stocks, api_key=None):
+    """FMP profiles indexed by symbol. IDX stocks FMP doesn't carry (e.g. CDIA.JK) come from Yahoo Finance."""
     
     if api_key is None:
         try:
@@ -214,11 +298,31 @@ def get_company_profile(stocks, api_key=None):
     r = _fmp_get(url)
     cp = r.json()
 
+    if isinstance(cp, list):
+        known = {row['symbol'] for row in cp}
+        cp += _yahoo_profiles([s for s in dict.fromkeys(stocks) if s.endswith('.JK') and s not in known])
+
     cp_df = pd.DataFrame(cp).set_index('symbol')
     return cp_df
 
 
+def _yahoo_daily_prices(stock, start_from):
+    """Daily OHLCV from Yahoo Finance in FMP's shape: string dates, newest first."""
+    import yfinance as yf
+
+    history = yf.Ticker(stock).history(start=start_from, auto_adjust=False)
+    if history is None or history.empty:
+        return pd.DataFrame()
+    history = history.dropna(subset=['Close']).sort_index(ascending=False)
+    prices = history.rename(columns={
+        'Open': 'open', 'High': 'high', 'Low': 'low', 'Close': 'close', 'Adj Close': 'adjClose', 'Volume': 'volume',
+    })
+    prices.insert(0, 'date', prices.index.strftime('%Y-%m-%d'))
+    return prices[['date', 'open', 'high', 'low', 'close', 'adjClose', 'volume']].reset_index(drop=True)
+
+
 def get_daily_stock_price(stock, api_key=None, n_days=365, start_from=None):
+    """Daily prices from FMP, newest first. IDX stocks FMP has no prices for come from Yahoo Finance."""
     if api_key is None:
         api_key = os.environ['FMP_API_KEY']
 
@@ -230,7 +334,10 @@ def get_daily_stock_price(stock, api_key=None, n_days=365, start_from=None):
     r = _fmp_get(url)
     intraday  = r.json()
 
-    return pd.DataFrame(intraday.get('historical', []))
+    historical = intraday.get('historical', [])
+    if not historical and stock.endswith('.JK'):
+        return _yahoo_daily_prices(stock, start_date)
+    return pd.DataFrame(historical)
 
 
 def get_daily_stock_history_yahoo(stock, start_from=None, end_at=None):
@@ -513,6 +620,10 @@ def get_shares_outstanding(stock, api_key=None):
     url = f'https://financialmodelingprep.com/api/v4/shares_float?symbol={stock}&apikey={api_key}'
     r = _fmp_get(url, check=False)
     fs = r.json()
+    if not fs and stock.endswith('.JK'):
+        profile = _yahoo_profile(stock)
+        if profile:
+            fs = [{'symbol': stock, 'outstandingShares': round(profile['mktCap'] / profile['price'])}]
     return pd.DataFrame(fs)
 
 
@@ -926,6 +1037,11 @@ def calc_growth_stats(fin_df, metric='revenue'):
         growth = (rolling_metric[metric] / rolling_metric.shift(4)[metric])[::-1] -1
         growth = growth[:p*4].dropna()
         
+        if growth.empty:
+            stats[f'median_{p}y_{metric}_growth'] = np.nan
+            stats[f'trim_mean_{p}y_{metric}_growth'] = np.nan
+            stats[f'cagr_{p}y_{metric}'] = None
+            continue
         stats[f'median_{p}y_{metric}_growth'] = np.median(growth) *100
         ordered_growth = np.sort(growth.to_numpy(dtype=float))
         trim_count = int(len(ordered_growth) * 0.1)
@@ -941,7 +1057,8 @@ def calc_growth_stats(fin_df, metric='revenue'):
         else:
             stats[f'cagr_{p}y_{metric}'] = None
 
-    stats[f'{metric}_growth_TTM'] = growth.iloc[0] * 100
+    # Year-over-year growth needs eight quarters; a newly listed stock has none yet
+    stats[f'{metric}_growth_TTM'] = growth.iloc[0] * 100 if not growth.empty else np.nan
     return stats
 
 

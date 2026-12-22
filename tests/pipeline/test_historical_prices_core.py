@@ -17,6 +17,32 @@ def _prices(symbol, close=100.0):
     )
 
 
+@pytest.fixture(autouse=True)
+def new_symbols():
+    """Every symbol already has stored history unless a test says otherwise."""
+    with patch.object(
+        historical_prices_core, "symbols_without_history", return_value=set()
+    ) as without_history:
+        yield without_history
+
+
+def test_new_symbol_gets_its_full_history(new_symbols):
+    new_symbols.return_value = {"NEW"}
+    starts = {}
+
+    def fetch(symbol, start_date):
+        starts[symbol] = start_date
+        return _prices(symbol)
+
+    with patch.object(
+        historical_prices_core, "_fetch_with_retries", side_effect=fetch
+    ), patch.object(historical_prices_core, "write_to_r2", return_value=2):
+        historical_prices_core.run_historical_pipeline(symbols=["OLD", "NEW"], max_concurrency=1)
+
+    assert starts["NEW"] == historical_prices_core.BACKFILL_START_DATE
+    assert starts["OLD"] > historical_prices_core.BACKFILL_START_DATE
+
+
 def test_rejects_unknown_mode():
     with pytest.raises(ValueError, match="mode"):
         historical_prices_core.run_historical_pipeline(mode="unknown")
