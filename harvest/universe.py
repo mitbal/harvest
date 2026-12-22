@@ -48,14 +48,24 @@ def load_company_profiles(symbols: list[str]) -> pd.DataFrame:
     return profiles[[c for c in ("stock", "companyName", "volAvg") if c in profiles.columns]]
 
 
-def load_universe(exchange: str = "jkse") -> pd.DataFrame:
-    """Dividend statistics per stock (``div_score_<exch>``) with company name and liquidity."""
+def load_scores(exchange: str = "jkse") -> pd.DataFrame:
+    """Dividend statistics per stock (``div_score_<exch>``) from Redis, else the local CSV."""
     frame = read_redis_frame(f"div_score_{exchange}")
     if frame is None or frame.empty:
         path = REPOSITORY_ROOT / "data" / exchange / "div_score.csv"
         logger.warning("div_score_%s not in Redis; using %s", exchange, path)
         frame = pd.read_csv(path)
-    frame = frame.rename(columns={"symbol": "stock"})
+    return frame.rename(columns={"symbol": "stock"})
+
+
+def load_symbols(exchange: str = "jkse") -> list[str]:
+    """Sorted tickers of the universe, without the slow company profile requests of ``load_universe``."""
+    return sorted(load_scores(exchange)["stock"].dropna().astype(str).unique())
+
+
+def load_universe(exchange: str = "jkse") -> pd.DataFrame:
+    """``load_scores`` with company name and liquidity from FMP."""
+    frame = load_scores(exchange)
     profiles = load_company_profiles(frame["stock"].dropna().astype(str).tolist())
     if not profiles.empty:
         frame = frame.drop(columns=[c for c in ("companyName", "volAvg") if c in profiles.columns and c in frame.columns])

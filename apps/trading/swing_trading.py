@@ -2,11 +2,13 @@ import hashlib
 import concurrent.futures
 import os
 import pickle
+import threading
 import streamlit as st
 import datetime
 import pandas as pd
 import numpy as np
 from st_supabase_connection import SupabaseConnection
+from streamlit.runtime.scriptrunner import add_script_run_ctx, get_script_run_ctx
 
 import logging
 
@@ -21,7 +23,7 @@ import harvest.trading_ui as ui
 from harvest.screener_table import table as styled_table
 from harvest import chart_style as cs
 from harvest.premium import current_email, get_connection, has_access, require_premium
-from harvest.universe import load_universe
+from harvest.universe import load_symbols, load_universe
 from harvest.swing import (
     STRATEGY_ENGINE_VERSION,
     DEFAULT_PROFIT_TARGET,
@@ -45,6 +47,8 @@ VIEW_TODAY, VIEW_EVIDENCE, VIEW_LAB = 'Today', 'Evidence', 'Lab'
 # The one stock whose evidence is open to everyone.
 FREE_EVIDENCE_TICKER = 'BBRI.JK'
 EVIDENCE_YEARS = 7
+# Extra index history before the backtest, so the 200-session average is ready on its first day.
+REGIME_WARMUP_YEARS = 1
 logger = logging.getLogger(__name__)
 
 st.set_page_config(page_title='Swing Trading - Panen Dividen')
@@ -171,11 +175,11 @@ def load_close_history(symbols: tuple[str, ...], start: str) -> pd.DataFrame:
 # MARKET REGIME DETECTION
 # ═══════════════════════════════════════════════════════════════════════════════
 
-@st.cache_data(ttl=6 * 60 * 60, show_spinner="Loading JKSE index data…")
-def load_jkse_index() -> pd.DataFrame:
-    """Load JKSE/IHSG index data. Tries live API first, falls back to CSV."""
+@st.cache_data(ttl=6 * 60 * 60, max_entries=8, show_spinner=False)
+def load_jkse_index(start: str = '2000-01-01') -> pd.DataFrame:
+    """Load JKSE/IHSG index data since ``start``. Tries live API first, falls back to CSV."""
     try:
-        df = hd.get_daily_stock_price('^JKSE', start_from='2000-01-01')
+        df = hd.get_daily_stock_price('^JKSE', start_from=start)
         if df is not None and not df.empty:
             df = df.rename(columns={'date': 'date', 'close': 'close'})
             df['date'] = pd.to_datetime(df['date'])
@@ -202,6 +206,11 @@ def fetch_ohlcv_history(symbols: tuple[str, ...], start: str) -> pd.DataFrame:
 @st.cache_data(ttl=6 * 60 * 60, show_spinner='Loading the stock universe…')
 def load_trading_universe() -> pd.DataFrame:
     return load_universe()
+
+
+@st.cache_data(ttl=6 * 60 * 60, show_spinner=False)
+def load_stock_options() -> list[str]:
+    return load_symbols()
 
 
 @st.cache_data(ttl=6 * 60 * 60, max_entries=8, show_spinner=False)
@@ -729,9 +738,26 @@ def render_today(access: bool) -> None:
                'Not financial advice.')
 
 
+def _start_evidence_downloads(stock: str, start: str) -> tuple[concurrent.futures.Future, concurrent.futures.Future]:
+    """Fetch the stock's prices (R2) and the index (FMP) side by side; returns their futures.
+
+    Supabase reads stay on the script thread, because they share one client.
+    """
+    # From 1 January, so the cache key stays the same all year.
+    index_start = f'{pd.Timestamp(start).year - REGIME_WARMUP_YEARS}-01-01'
+    ctx = get_script_run_ctx()
+    pool = concurrent.futures.ThreadPoolExecutor(
+        max_workers=2, initializer=lambda: add_script_run_ctx(threading.current_thread(), ctx),
+    )
+    try:
+        return pool.submit(fetch_ohlcv_history, (stock,), start), pool.submit(load_jkse_index, index_start)
+    finally:
+        pool.shutdown(wait=False)
+
+
 def render_evidence(access: bool) -> None:
     try:
-        options = sorted(load_trading_universe()['stock'].dropna().unique())
+        options = load_stock_options()
     except Exception:
         logger.exception('Could not load the stock universe')
         st.warning('The stock list is unavailable right now. Please try again in a few minutes.')
@@ -746,6 +772,8 @@ def render_evidence(access: bool) -> None:
                         f'The evidence for {ui.short(FREE_EVIDENCE_TICKER)} is free to explore. '
                         'Supporters can open any stock.')
 
+    start = (pd.Timestamp(datetime.date.today()) - pd.DateOffset(years=EVIDENCE_YEARS)).strftime('%Y-%m-%d')
+    prices_download, index_download = _start_evidence_downloads(stock, start)
     published = load_published()
     setups = published['setups'] if published else {}
     scope = stock if stock in setups else ('global' if 'global' in setups else None)
@@ -761,14 +789,14 @@ def render_evidence(access: bool) -> None:
                         ('Setup chosen for this stock' if scope == stock else 'Published shortlist-wide setup') + '; '
                         + _record_text({**holdout, 'avg_return': holdout.get('avg_trade')}))
 
-    start = (pd.Timestamp(datetime.date.today()) - pd.DateOffset(years=EVIDENCE_YEARS)).strftime('%Y-%m-%d')
     with st.spinner('Loading price history...'):
-        prices = fetch_ohlcv_history((stock,), start)
+        dividends = load_dividend_events().get(stock)
+        prices = prices_download.result()
+        index = index_download.result()
     if prices.empty:
         st.warning('No price history for this stock.')
         return
-    frame = sw.dividend_adjust_ohlc(prices.set_index('date').drop(columns='symbol'), load_dividend_events().get(stock))
-    index = load_jkse_index()
+    frame = sw.dividend_adjust_ohlc(prices.set_index('date').drop(columns='symbol'), dividends)
     breadth = None
     if setup['strategy_type'] == STRATEGY_BREADTH_RSI2:
         shortlist = load_shortlist()
@@ -849,7 +877,8 @@ else:
     # MARKET REGIME STATUS BAR
     # ═══════════════════════════════════════════════════════════════════════════════
 
-    jkse_df = load_jkse_index()
+    with st.spinner("Loading JKSE index data…"):
+        jkse_df = load_jkse_index()
     # Widgets further down own these values; read them from session state so the
     # regime shown here matches what the optimizer, backtest, and scanner use.
     _regime_fast = int(st.session_state.get('dt_reg_fast', 50))

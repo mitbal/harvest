@@ -116,6 +116,7 @@ def run_page(monkeypatch):
             patch("streamlit.connection", return_value=client),
             patch.object(hprices, "load_prices", side_effect=_fake_prices),
             patch.object(universe, "load_universe", side_effect=_fake_universe),
+            patch.object(universe, "load_symbols", return_value=sorted(SYMBOLS)),
             patch.object(hd, "get_daily_stock_price", side_effect=RuntimeError("no network")),
         ])
         for item in active:
@@ -240,6 +241,13 @@ def test_evidence_runs_the_backtest(run_page):
     text = _texts(app)
     assert "Performance outline" in text
     assert "Published shortlist-wide setup; walk-forward: 80 trades, +0.60% average after costs" in text
+
+
+def test_evidence_skips_the_company_profiles(run_page):
+    app = run_page("premium", view="Evidence", stock="TLKM.JK")
+
+    assert not app.exception
+    universe.load_universe.assert_not_called()
 
 
 @pytest.mark.parametrize("tier", ["free", "logged_out"])
