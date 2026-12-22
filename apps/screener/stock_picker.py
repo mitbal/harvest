@@ -1078,18 +1078,22 @@ def render_financial_info(fin, currency, stock_name, filtered_df):
     avg_inc  = stock_data.get('netIncomeGrowth', 0)
     avg_mar  = stock_data.get('medianProfitMargin', 0)
 
+    def _signed(value, suffix):
+        """'+4.2% YoY', or None when a newly listed stock has too few quarters for it."""
+        return f'{value:+.1f}{suffix}' if pd.notna(value) else None
+
     # Deltas use the default colouring: a rise is green and a fall is red.
     _metric_grid([
         dict(label='Revenue (TTM)', value=_fmt_currency(rev_ttm)),
         dict(label='Net income (TTM)', value=_fmt_currency(inc_ttm),
-             delta=f'{inc_g:+.1f}% YoY'),
+             delta=_signed(inc_g, '% YoY')),
         dict(label='Net margin (TTM)', value=f'{mar_ttm:.1f}%',
-             delta=f'{mar_ttm - avg_mar:+.1f} pts vs median',
+             delta=_signed(mar_ttm - avg_mar, ' pts vs median'),
              help='Compared with the median historical net margin.'),
-        dict(label='Revenue growth (TTM)', value=f'{rev_g:+.1f}%',
-             delta=f'{rev_g - avg_rev:+.1f} pts vs 5y avg'),
-        dict(label='Income growth (TTM)', value=f'{inc_g:+.1f}%',
-             delta=f'{inc_g - avg_inc:+.1f} pts vs 5y avg'),
+        dict(label='Revenue growth (TTM)', value=_signed(rev_g, '%') or 'N/A',
+             delta=_signed(rev_g - avg_rev, ' pts vs 5y avg')),
+        dict(label='Income growth (TTM)', value=_signed(inc_g, '%') or 'N/A',
+             delta=_signed(inc_g - avg_inc, ' pts vs 5y avg')),
     ], per_row=5)
 
     # ── Period and metric selectors ─────────────────────────────────────── #
