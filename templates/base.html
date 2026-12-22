@@ -35,9 +35,8 @@
 
     /* Masthead */
     .masthead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 16px 0; }
-    .brand { display: inline-flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 800; letter-spacing: -.02em; color: var(--ink); text-decoration: none; }
-    .brand img { width: 34px; height: 34px; border-radius: 50%; }
-    .brand:hover { color: var(--forest); }
+    .masthead .brand { display: inline-flex; }
+    .brand img { display: block; width: 178px; height: auto; }
     .topnav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
     .topnav a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 10px; color: var(--ink-soft); font-weight: 700; font-size: 14px; text-decoration: none; }
     .topnav a:hover { background: #e2e9e5; color: var(--ink); }
@@ -185,6 +184,7 @@
 
     @media (max-width: 640px) {
       .wrap { padding: 0 14px; }
+      .brand img { width: 136px; }
       h1 { font-size: 24px; }
       .badge { width: 44px; height: 44px; font-size: 14px; }
       .card { padding: 16px; }
@@ -219,7 +219,7 @@
 <body>
   <div class="wrap">
     <header class="masthead">
-      <a class="brand" href="/"><img src="/app/static/home/favicon.webp" alt="" width="34" height="34">Panen Dividen</a>
+      <a class="brand" href="/"><img src="/app/static/home/logo-wordmark.svg" alt="Panen Dividen" width="178" height="32"></a>
       <nav class="topnav" aria-label="Utama">
         {% for link in site.nav %}<a href="{{ link.url }}"{% if section and section == link.section %} aria-current="page"{% endif %}>{{ link.label }}</a>
         {% endfor %}        <a class="btn lime sm" href="/">Buka aplikasi</a>
