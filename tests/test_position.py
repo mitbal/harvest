@@ -90,6 +90,32 @@ def test_analyze_stock_fetches_prices_from_the_window_start(monkeypatch):
     assert calls["start"] == pos.price_start(5)
 
 
+def test_scan_uses_stored_prices_and_asks_fmp_for_the_rest(monkeypatch):
+    asked = []
+
+    def prices(symbol, start_from=None):
+        asked.append(symbol)
+        return make_prices()
+
+    monkeypatch.setattr(hd, "get_daily_stock_price", prices)
+    monkeypatch.setattr(hd, "get_financial_data", lambda *a, **k: make_financials())
+    monkeypatch.setattr(pos, "load_statements", lambda symbol: None)
+    result = pos.scan_profiles({"A.JK": PROFILE, "B.JK": PROFILE}, 5, {"A.JK": make_prices()})
+    assert set(result["Symbol"]) == {"A.JK", "B.JK"}
+    assert asked == ["B.JK"]
+
+
+def test_fetch_profiles_keeps_the_batches_that_worked(monkeypatch):
+    def profiles(symbols):
+        if "S0" in symbols:
+            raise ConnectionError("FMP down")
+        return pd.DataFrame({"price": 1.0}, index=symbols)
+
+    monkeypatch.setattr(hd, "get_company_profile", profiles)
+    symbols = [f"S{i}" for i in range(pos.PROFILE_BATCH_SIZE * 2 + 5)]
+    assert pos.fetch_profiles(symbols).index.tolist() == symbols[pos.PROFILE_BATCH_SIZE:]
+
+
 def test_project_upside_caps_growth():
     result = pos.project_upside(10, 12, 2, 2, earnings_growth=80, revenue_growth=-50, years=1)
 

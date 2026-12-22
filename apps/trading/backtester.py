@@ -8,11 +8,13 @@ import streamlit as st
 
 import harvest.plot as hp
 import harvest.position as pos
+import harvest.prices as hprices
 import harvest.trading_store as store
 import harvest.trading_ui as ui
 from harvest.screener_table import table as styled_table
 from harvest import chart_style as cs
 from harvest.premium import current_email, get_connection, has_access, require_premium
+from harvest.universe import load_symbols
 
 
 VIEW_TODAY, VIEW_EVIDENCE, VIEW_LAB = ui.VIEW_TODAY, ui.VIEW_EVIDENCE, ui.VIEW_LAB
@@ -69,7 +71,20 @@ st.html(
 
 @st.cache_data(ttl=CACHE_TTL, max_entries=8, show_spinner=False)
 def load_idx_universe() -> pd.DataFrame:
-    return pos.load_idx_universe()
+    universe = pos.load_idx_universe(load_symbols())
+    if universe.empty:
+        raise RuntimeError("No company profiles")  # Raised, so the empty list is not cached.
+    return universe
+
+
+def load_stored_prices(symbols: list[str], history_years: int) -> dict[str, pd.DataFrame]:
+    """Closes by symbol from the R2 price history; empty when it is unavailable, so the scan asks FMP."""
+    try:
+        closes = hprices.read_prices("jkse", symbols, pos.price_start(history_years))
+    except Exception:
+        logger.exception("Could not read the stored prices for the Lab scan")
+        return {}
+    return {symbol: group.drop(columns="symbol") for symbol, group in closes.groupby("symbol")}
 
 
 @st.cache_data(ttl=CACHE_TTL, max_entries=8, show_spinner=False)
@@ -81,7 +96,7 @@ def run_fundamental_scan(
 ) -> pd.DataFrame:
     del profile_version, schema_version
     profiles = {symbol: dict(values) for symbol, values in _profile_records}
-    return pos.scan_profiles(profiles, history_years)
+    return pos.scan_profiles(profiles, history_years, load_stored_prices(list(profiles), history_years))
 
 
 @st.cache_data(ttl=CACHE_TTL, max_entries=16, show_spinner=False)
@@ -671,14 +686,6 @@ if view == VIEW_TODAY:
 require_premium()
 st.caption("Research tools. Results here do not change the published candidates on the Today view.")
 
-try:
-    with st.spinner("Loading the IDX company universe..."):
-        universe = load_idx_universe()
-except Exception as exc:
-    universe = pd.DataFrame()
-    st.error(f"The IDX universe could not be loaded: {exc}")
-
-
 st.subheader("Build the research universe", divider="green")
 with st.form("fundamental_screen"):
     filter_cols = st.columns(4)
@@ -731,11 +738,20 @@ with st.form("fundamental_screen"):
         help="Cheap stocks often keep falling; wait until the price is back above its 200-day average.",
     )
     submitted = st.form_submit_button(
-        "Run fundamental screen", type="primary", disabled=universe.empty, width="stretch"
+        "Run fundamental screen", type="primary", width="stretch"
     )
 
 
 if submitted:
+    try:
+        with st.spinner("Loading the IDX company universe..."):
+            universe = load_idx_universe()
+    except Exception:
+        logger.exception("Could not load the IDX universe")
+        universe = pd.DataFrame()
+    if universe.empty:
+        st.error("The IDX company list is unavailable right now. Please try again in a few minutes.")
+        st.stop()
     selected_profiles = pos.select_universe(universe, min_market_cap, max_companies)
     if selected_profiles.empty:
         st.warning("No active companies meet the selected market-cap floor.")

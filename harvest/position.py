@@ -20,7 +20,8 @@ import harvest.data as hd
 
 
 SCAN_SCHEMA_VERSION = 5
-PROFILE_BATCH_SIZE = 30
+PROFILE_BATCH_SIZE = 100
+PROFILE_WORKERS = 4
 SCAN_WORKERS = 5
 MIN_PROJECTION_GROWTH = -20.0
 MAX_PROJECTION_GROWTH = 30.0
@@ -212,14 +213,16 @@ def is_bank(profile: dict) -> bool:
 # ── Universe ────────────────────────────────────────────────────────────── #
 
 def fetch_profiles(symbols: list[str]) -> pd.DataFrame:
-    frames = []
-    for start in range(0, len(symbols), PROFILE_BATCH_SIZE):
+    """FMP profiles of ``symbols``, in parallel batches; a batch that fails is left out."""
+    def fetch(batch: list[str]) -> Optional[pd.DataFrame]:
         try:
-            frame = hd.get_company_profile(symbols[start : start + PROFILE_BATCH_SIZE])
-            if frame is not None and not frame.empty:
-                frames.append(frame)
+            return hd.get_company_profile(batch)
         except Exception:
-            continue
+            return None
+
+    batches = [symbols[start : start + PROFILE_BATCH_SIZE] for start in range(0, len(symbols), PROFILE_BATCH_SIZE)]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=PROFILE_WORKERS) as executor:
+        frames = [frame for frame in executor.map(fetch, batches) if frame is not None and not frame.empty]
     if not frames:
         return pd.DataFrame()
     return pd.concat(frames).loc[lambda frame: ~frame.index.duplicated(keep="first")]
@@ -249,10 +252,15 @@ def filter_universe(profiles: pd.DataFrame) -> pd.DataFrame:
     return profiles.sort_values("mktCap", ascending=False)
 
 
-def load_idx_universe() -> pd.DataFrame:
-    """FMP profiles of every listed IDX company, filtered by ``filter_universe``."""
-    listed = hd.get_all_idx_stocks()
-    symbols = listed["symbol"].dropna().astype(str).unique().tolist()
+def load_idx_universe(symbols: Optional[list[str]] = None) -> pd.DataFrame:
+    """FMP profiles of ``symbols``, or of every listed IDX company, filtered by ``filter_universe``.
+
+    Pass ``symbols`` when they are known: FMP only lists the IDX inside its worldwide stock list,
+    an 18 MB download that takes about half a minute.
+    """
+    if not symbols:
+        listed = hd.get_all_idx_stocks()
+        symbols = listed["symbol"].dropna().astype(str).unique().tolist()
     return filter_universe(fetch_profiles(symbols))
 
 
@@ -677,18 +685,25 @@ def analyze_stock(
     profile: dict,
     history_years: int,
     include_history: bool = False,
+    prices: Optional[pd.DataFrame] = None,
 ):
     """``analyze_frames`` on FMP prices and statements and Daguerreo income; None when it fails.
+
+    ``prices`` (``date, close`` from ``price_start``) skips the FMP price request.
 
     A failed statements request leaves the quality data missing (and skips banks). Prices, income
     and statements are fetched at the same time, so a company costs its slowest request, not their sum.
     """
     with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
-        prices_future = executor.submit(hd.get_daily_stock_price, symbol, start_from=price_start(history_years))
+        prices_future = None
+        if prices is None or prices.empty:
+            prices_future = executor.submit(
+                hd.get_daily_stock_price, symbol, start_from=price_start(history_years))
         financials_future = executor.submit(hd.get_financial_data, symbol, period="quarter", source="dag")
         statements_future = executor.submit(load_statements, symbol)
     try:
-        prices = prices_future.result()
+        if prices_future is not None:
+            prices = prices_future.result()
         financials = financials_future.result()
         try:
             statements = statements_future.result()
@@ -735,12 +750,18 @@ def score_results(rows: list[dict]) -> pd.DataFrame:
     return result.sort_values("Score", ascending=False).reset_index(drop=True)
 
 
-def scan_profiles(profiles: dict[str, dict], history_years: int) -> pd.DataFrame:
-    """Analyze every profile in parallel and score the ones with enough data."""
+def scan_profiles(
+    profiles: dict[str, dict], history_years: int, histories: Optional[dict[str, pd.DataFrame]] = None,
+) -> pd.DataFrame:
+    """Analyze every profile in parallel and score the ones with enough data.
+
+    ``histories`` holds stored prices by symbol; the others' prices come from FMP, one request each.
+    """
+    histories = histories or {}
     rows = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=SCAN_WORKERS) as executor:
         futures = {
-            executor.submit(analyze_stock, symbol, profile, history_years): symbol
+            executor.submit(analyze_stock, symbol, profile, history_years, prices=histories.get(symbol)): symbol
             for symbol, profile in profiles.items()
         }
         for future in concurrent.futures.as_completed(futures):

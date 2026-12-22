@@ -11,7 +11,9 @@ from streamlit.testing.v1 import AppTest
 import harvest.data as hd
 import harvest.position as pos
 import harvest.premium as premium
+import harvest.prices as hprices
 import harvest.trading_store as store
+import harvest.universe as universe
 from pipeline.trading_scan import long_term_signal
 from tests.fake_supabase import FakeSupabase
 from tests.test_position import make_financials, make_prices, make_statements
@@ -95,7 +97,9 @@ def run_page(monkeypatch):
             patch.object(premium, "is_premium", side_effect=lambda e: e == "fan@example.com"),
             patch.object(premium, "get_connection", return_value=client),
             patch("streamlit.connection", return_value=client),
-            patch.object(pos, "load_idx_universe", side_effect=_profiles),
+            patch.object(pos, "load_idx_universe", side_effect=lambda symbols=None: _profiles()),
+            patch.object(universe, "load_symbols", return_value=list(INDUSTRIES)),
+            patch.object(hprices, "read_prices", side_effect=RuntimeError("no network")),
             patch.object(hd, "get_company_profile",
                          side_effect=lambda symbols, *a, **k: _profiles().loc[lambda f: f.index.isin(symbols)]),
             patch.object(pos, "load_statements", side_effect=_statements),
@@ -231,3 +235,12 @@ def test_lab_is_gated_and_offers_quality_checks(run_page):
     assert "Require quality checks" in [c.label for c in lab.checkbox]
 
     assert "Supporter access" in _texts(run_page("free", view="Lab"))
+
+
+def test_lab_loads_the_universe_only_when_the_screen_runs(run_page):
+    lab = run_page("premium", view="Lab")
+    pos.load_idx_universe.assert_not_called()
+
+    next(b for b in lab.button if b.label == "Run fundamental screen").click().run()
+    assert not lab.exception
+    pos.load_idx_universe.assert_called_once_with(list(INDUSTRIES))
