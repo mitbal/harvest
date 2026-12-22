@@ -382,3 +382,12 @@ ex-dates). Pages for dividend searches should be live by the end of January.
     calendar build their links with `market=ID`, and the rule accepted only `JKSE` and `IDX`.
   - Tests: `tests/test_seo_screener.py`, plus updates in `tests/test_seo.py` and
     `tests/apps/test_stock_picker.py`. Not run yet.
+- **22 Dec 2026, dividend tax atlas (not in the original plan).**
+  - `/pajak-dividen` ports the "Dividend tax atlas" artifact to the static page style, in Indonesian:
+    `harvest/seo_tax.py`, `templates/dividend_tax.html`, and the rates in `data/dividend_tax.json`
+    (updated by hand about once a year, together with `seo_tax.DATA_YEAR`).
+  - It has no Streamlit tool behind it, so it is in the new `seo.GUIDE_PAGES`, which feeds the footer and
+    `sitemap_pages.xml`. It is not in the header nav.
+  - The map loads D3, TopoJSON and the country shapes from public CDNs, pinned by hash. The rankings and
+    the table work without them.
+  - Tests: `tests/test_seo_tax.py`. Not run yet.

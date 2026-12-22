@@ -59,6 +59,12 @@ APP_PAGES = [
     {'app': '/day_trading', 'static': None, 'label': 'Swing Play'},
 ]
 
+# Crawlable pages with no Streamlit tool behind them; listed in the static pages' footer and sitemap_pages.xml.
+TAX_PATH = '/pajak-dividen'
+GUIDE_PAGES = [
+    {'static': TAX_PATH, 'label': 'Atlas Pajak Dividen'},
+]
+
 # Child sitemaps in the /sitemap.xml index, each served by its own route in server.py.
 SITEMAPS = ['sitemap_pages.xml', 'sitemap_stocks.xml', 'sitemap_calendar.xml']
 
@@ -94,7 +100,11 @@ def page_url(page):
 def site_links():
     """Header and footer links for the static pages' base template."""
     links = [{'label': p['label'], 'url': page_url(p), 'section': p.get('section')} for p in APP_PAGES]
-    return {'nav': [link for link, p in zip(links, APP_PAGES) if p.get('nav')], 'tools': links}
+    return {
+        'nav': [link for link, p in zip(links, APP_PAGES) if p.get('nav')],
+        'tools': links,
+        'guides': [{'label': p['label'], 'url': p['static']} for p in GUIDE_PAGES],
+    }
 
 
 _env.globals['site'] = site_links()
@@ -121,13 +131,15 @@ def render_sitemap_index():
 
 
 def render_pages_sitemap(extra_paths=()):
-    """The home page, one URL per tool (its crawlable page, or the app until that page exists), then ``extra_paths``.
+    """The home page, one URL per tool (its crawlable page, or the app until that page exists), the guide pages,
+    then ``extra_paths``.
 
     An app URL with a static page declares that page canonical, so listing it as well would only send
     crawlers to a page that points elsewhere. ``extra_paths`` are a tool's other pages, such as the screener lists.
     """
     tools = [SITE_URL + page_url(p) for p in APP_PAGES if p.get('sitemap', True)]
-    return _urlset([SITE_URL] + tools + [SITE_URL + path for path in extra_paths])
+    guides = [SITE_URL + p['static'] for p in GUIDE_PAGES]
+    return _urlset([SITE_URL] + tools + guides + [SITE_URL + path for path in extra_paths])
 
 
 # Upstream failures (FMP 429s, CDN blips) are retried after this long, not after the full TTL.

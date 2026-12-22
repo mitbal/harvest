@@ -10,6 +10,7 @@
 *.json
 !package.json
 !package-lock.json
+!data/dividend_tax.json
 articles/
 .DS_Store
 __pycache__/

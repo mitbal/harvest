@@ -14,7 +14,7 @@ from starlette.middleware import Middleware
 from starlette.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from harvest import seo, seo_calendar, seo_screener, share, webhooks
+from harvest import seo, seo_calendar, seo_screener, seo_tax, share, webhooks
 
 
 logger = logging.getLogger('seo')
@@ -153,6 +153,16 @@ async def screener_page(request):
     return HTMLResponse(body, status_code=status, headers=_CACHE_HEADERS if status == 200 else None)
 
 
+async def tax_page(request):
+    """/pajak-dividen: the dividend tax atlas."""
+    try:
+        html = await run_in_threadpool(seo_tax.render_page)
+    except Exception:
+        logger.exception('failed to render the dividend tax page')
+        return HTMLResponse('Layanan sedang sibuk, coba lagi nanti.', status_code=503, headers={'Retry-After': '300'})
+    return HTMLResponse(html, headers=_CACHE_HEADERS)
+
+
 async def calendar_share_png(request):
     """The Full Year calendar image for a share id, e.g. /share/calendar/jkse-2025.png."""
     share_id = request.path_params['share_id']
@@ -270,6 +280,7 @@ app = st.App(
         Route('/saham-dividen', screener_page),
         Route('/saham-dividen/sektor/{sector}', screener_page),
         Route('/saham-dividen/{list}', screener_page),
+        Route(seo_tax.PATH, tax_page),
         *SHARE_ROUTES,
         Route('/webhooks/bmc', webhooks.bmc_webhook, methods=['POST']),
         Route('/webhooks/trakteer', webhooks.trakteer_webhook, methods=['POST']),

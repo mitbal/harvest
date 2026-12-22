@@ -232,7 +232,7 @@
       <nav aria-labelledby="foot-tools">
         <h2 id="foot-tools">Alat Panen Dividen</h2>
         <ul class="foot-tools">
-          {% for link in site.tools %}<li><a href="{{ link.url }}">{{ link.label }}</a></li>
+          {% for link in site.tools + site.guides %}<li><a href="{{ link.url }}">{{ link.label }}</a></li>
           {% endfor %}
         </ul>
       </nav>

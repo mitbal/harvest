@@ -1,0 +1,461 @@
+{% extends "base.html" %}
+
+{% block meta %}
+  <meta name="description" content="{{ meta_description }}">
+  <link rel="canonical" href="{{ canonical }}">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="id_ID">
+  <meta property="og:title" content="{{ title }}">
+  <meta property="og:description" content="{{ meta_description }}">
+  <meta property="og:url" content="{{ canonical }}">
+  <meta property="og:image" content="https://github.com/mitbal/harvest/blob/master/asset/calendar.png?raw=true">
+  <script type="application/ld+json">{{ json_ld | safe }}</script>
+  <style>
+    /* Map ramp, light to dark; the script reads these too */
+    :root {
+      --b0: #cfe9dc; --b1: #9fd3ba; --b2: #5fb091; --b3: #25897a; --b4: #0b5f4b; --b5: #052d22;
+      --corp: #00806a; --div: #d97706; --keep: #e4ebe7;
+    }
+    /* :where keeps this weaker than the button styles below and in base.html, which loads after this block */
+    :where(.tax) button { font: inherit; cursor: pointer; }
+    .tax button:focus-visible, .tax input:focus-visible, .tax .scroll:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
+
+    /* Controls */
+    .ctrl { display: flex; flex-wrap: wrap; gap: 12px 24px; }
+    .ctl { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    .ctl > span, .find label { font-size: 12.5px; font-weight: 700; color: var(--muted); }
+    .ctl .seg button { min-height: 38px; padding: 0 13px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-soft); font-weight: 700; font-size: 13px; }
+    .ctl .seg button:hover { background: rgba(255,255,255,.55); color: var(--ink); }
+    .ctl .seg button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(16,37,29,.14); }
+    .ctl .seg button:disabled { opacity: .45; cursor: not-allowed; }
+
+    /* Map and side column */
+    .atlas { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+    .card.mapcard { padding: 0; overflow: hidden; }
+    .mapbox { position: relative; background: var(--soft); }
+    .mapbox svg { display: block; width: 100%; height: auto; }
+    .mapmsg { padding: 140px 20px; text-align: center; color: var(--muted); }
+    .mapbox .lbl { fill: var(--ink); font: 800 13px 'Manrope', system-ui, sans-serif; paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+    .tip { position: absolute; left: 0; top: 0; z-index: 2; width: max-content; max-width: 230px; padding: 8px 11px; border-radius: 10px; background: var(--deep); color: #f9fcfa; font-size: 13px; line-height: 1.45; pointer-events: none; opacity: 0; }
+    .tip span { color: #cfe6da; }
+    .mapfoot { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 14px; border-top: 1px solid var(--line); }
+    .keys { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; font-weight: 600; color: var(--ink-soft); }
+    .keys i { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 3px; vertical-align: -1px; }
+    .keys .nodata { background: repeating-linear-gradient(45deg, #fff 0 2px, #b9c8c0 2px 3px); border: 1px solid #cbd9d2; }
+
+    .find { display: flex; flex-direction: column; gap: 6px; }
+    .find input { width: 100%; min-height: 44px; padding: 0 14px; border: 1px solid #cbd9d2; border-radius: 11px; background: #fff; color: var(--ink); font: inherit; font-size: 16px; }
+    .detail .cells { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 12px 0 14px; }
+    .detail .cell dd { font-size: 18px; }
+    .detail h2 { font-size: 20px; }
+    .split { display: flex; gap: 2px; height: 28px; margin: 8px 0; border-radius: 8px; overflow: hidden; }
+    .detail .extra { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
+
+    /* Ranking */
+    .rk { display: grid; grid-template-columns: minmax(0, 8.5em) minmax(0, 1fr) 3.4em; gap: 8px; align-items: center; width: 100%; min-height: 34px; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font-size: 13.5px; text-align: left; }
+    .rk:hover { background: #f7faf8; }
+    .rk[aria-pressed="true"] { background: var(--mint); font-weight: 800; }
+    .rk .bar { display: block; height: 12px; border-radius: 0 4px 4px 0; background: var(--corp); }
+    .rk .v, .rg .v { text-align: right; font-weight: 700; }
+    .gap { padding: 6px; text-align: center; }
+    #more { width: 100%; margin-top: 10px; }
+
+    /* Regions */
+    .rg { display: grid; grid-template-columns: minmax(0, 8.5em) minmax(0, 1fr) 9.5em; gap: 12px; align-items: center; width: 100%; min-height: 42px; padding: 4px 8px; border: 0; border-radius: 10px; background: transparent; color: var(--ink); font-size: 14px; text-align: left; }
+    .rg:hover { background: #f7faf8; }
+    .rg .track { position: relative; display: block; height: 12px; border-radius: 6px; background: var(--line-soft); }
+    .rg .range { position: absolute; top: 0; height: 12px; border-radius: 6px; background: var(--b1); }
+    .rg .med { position: absolute; top: -4px; width: 4px; height: 20px; border-radius: 2px; background: var(--deep); }
+
+    /* Country table: scrolls in its card under a sticky header */
+    .scroll { max-height: 560px; overflow: auto; }
+    .scroll th { position: sticky; top: 0; background: #fff; }
+    .scroll td:first-child { min-width: 180px; white-space: normal; }
+    .scroll tr.home td { background: var(--mint); }
+    .method { margin: 0; padding-left: 1.2em; color: var(--ink-soft); }
+    .method li { margin-bottom: 8px; }
+
+    @media (max-width: 900px) { .atlas { grid-template-columns: minmax(0, 1fr); } }
+    @media (max-width: 640px) {
+      .ctl { width: 100%; }
+      .mapmsg { padding: 80px 20px; }
+      .rg { grid-template-columns: minmax(0, 6.5em) minmax(0, 1fr) 4em; gap: 8px; font-size: 13.5px; }
+      .rg .v .note { display: block; }
+      .scroll td:first-child { min-width: 140px; }
+    }
+  </style>
+{% endblock %}
+
+{% block content %}
+  <header class="top">
+    {% include "_crumbs.html" %}
+    <h1>Atlas Pajak Dividen {{ year }}: Indonesia dan Dunia</h1>
+    <p class="lead">{{ summary }}</p>
+  </header>
+
+  <dl class="kpis">
+    {% for label, value in stats %}
+    <div class="kpi"><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+    {% endfor %}
+  </dl>
+
+  <div class="tax col" id="atlas">
+    <div class="ctrl">
+      <div class="ctl"><span id="ctl-region">Wilayah</span><div class="seg" role="group" aria-labelledby="ctl-region" id="regions"></div></div>
+      <div class="ctl"><span id="ctl-measure">Tampilkan</span>
+        <div class="seg" role="group" aria-labelledby="ctl-measure">
+          <button type="button" data-m="comb">Gabungan</button>
+          <button type="button" data-m="corp">Pajak korporasi</button>
+          <button type="button" data-m="div">Pajak dividen</button>
+        </div>
+      </div>
+      <div class="ctl"><span id="ctl-investor">Pemegang saham</span>
+        <div class="seg" role="group" aria-labelledby="ctl-investor">
+          <button type="button" data-i="res">Investor lokal</button>
+          <button type="button" data-i="for">Investor asing</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="atlas">
+      <section class="card mapcard" aria-label="Peta pajak">
+        <div class="mapbox">
+          <div id="map"><div class="mapmsg">Memuat peta…</div></div>
+          <div class="tip" id="tip"></div>
+        </div>
+        <div class="mapfoot">
+          <div class="keys" id="legend"></div>
+          <p class="note" id="caption"></p>
+        </div>
+      </section>
+
+      <div class="col">
+        <div class="find">
+          <label for="search">Cari negara</label>
+          <input id="search" list="countries" placeholder="Ketik nama negara" autocomplete="off">
+          <datalist id="countries"></datalist>
+        </div>
+        <section class="card detail" id="detail" aria-live="polite" aria-label="Rincian negara"></section>
+        <section class="card">
+          <div class="hd"><h2 id="rankTitle">Ranking</h2></div>
+          <div id="rank"></div>
+          <button type="button" class="btn ghost sm" id="more" hidden></button>
+        </section>
+      </div>
+    </div>
+
+    <section class="card">
+      <div class="hd"><h2>Perbandingan antarwilayah</h2></div>
+      <p class="note" id="regSub"></p>
+      <div class="keys" style="margin: 10px 0 8px"><span><i style="background: var(--b1)"></i>Rentang terendah sampai tertinggi</span><span><i style="background: var(--deep)"></i>Negara median</span></div>
+      <div id="regRows"></div>
+    </section>
+  </div>
+
+  <section class="card flush tax">
+    <div class="hd"><h2>Tarif pajak dividen {{ count }} negara</h2><span class="note">Tarif {{ year }}, urut abjad</span></div>
+    <div class="scroll" tabindex="0" role="region" aria-label="Tabel tarif pajak dividen per negara">
+      <table>
+        <thead>
+          <tr>
+            <th>Negara</th><th class="num">Korporasi</th><th class="num">Dividen, lokal</th><th class="num">Dividen, asing</th>
+            <th class="num">Gabungan, lokal</th><th class="num">Gabungan, asing</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+          <tr{% if row.home %} class="home"{% endif %}>
+            <td><strong>{{ row.name }}</strong>{% if row.note %}<br><span class="note">{{ row.note }}</span>{% endif %}</td>
+            <td class="num">{{ row.corp }}</td>
+            <td class="num">{{ row.res }}</td>
+            <td class="num">{{ row.for }}</td>
+            <td class="num strong">{{ row.comb_res }}</td>
+            <td class="num strong">{{ row.comb_for }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="note" style="margin: 10px 12px 6px">Tanda – berarti sumber tidak memberi satu angka, misalnya karena dividen dipajaki dengan tarif progresif.</p>
+  </section>
+
+  {% with faq_heading = 'Pertanyaan Seputar Pajak Dividen' %}{% include "_faq.html" %}{% endwith %}
+
+  <section class="card">
+    <div class="hd"><h2>Cara membaca angkanya</h2></div>
+    <ul class="method">
+      <li><strong>Gabungan</strong> = tarif korporasi + (100 − tarif korporasi) × tarif dividen: bagian dari 100 laba perusahaan yang habis untuk pajak sebelum sampai ke pemegang saham.</li>
+      <li><strong>Pajak korporasi</strong>: data dunia 2026 dari Tax Foundation, termasuk pajak daerah. Prancis ditampilkan dengan tarif standar 25,8%; perusahaan Prancis yang sangat besar membayar surtax sementara.</li>
+      <li><strong>Investor lokal</strong>: tarif bersih tertinggi untuk perorangan, setelah kredit imputasi. Negara OECD memakai angka OECD 2026, negara Eropa lainnya memakai Tax Foundation, dan Asia Tenggara, Tiongkok, India, Brasil, Rusia, Hong Kong, Afrika Selatan serta negara Teluk memakai aturan masing-masing. Di negara lain dividen sering dipajaki dengan tarif progresif tanpa satu angka tunggal, jadi peta menampilkannya tanpa data. Di negara bertarif progresif seperti Inggris Raya, Irlandia dan India, kebanyakan orang membayar di bawah tarif tertinggi.</li>
+      <li><strong>Investor asing</strong>: pajak yang dipotong atas dividen untuk investor portofolio perorangan nonresiden, sebelum keringanan perjanjian pajak (PwC Worldwide Tax Summaries, 2026). Bila PwC mencantumkan beberapa tarif, yang dipakai adalah tarif investor portofolio biasa. Perjanjian pajak sering menurunkannya menjadi 10–15%.</li>
+      <li><strong>Catatan khusus</strong>: tarif 2% Malaysia hanya berlaku di atas RM100.000 setahun; tarif 10% Brasil hanya di atas R$50.000 sebulan dari satu perusahaan; tarif investor asing Finlandia dan Hungaria adalah perkiraan; pengembalian pajak di Malta membuat total sebenarnya jauh lebih rendah; negara Teluk ditampilkan 0% karena tidak memajaki penghasilan perorangan.</li>
+      <li>Ini bukan nasihat pajak. Tarif bisa berubah; cek sumbernya sebelum mengambil keputusan.</li>
+    </ul>
+    <p class="note" style="margin-top: 12px">Sumber: {% for name, url in sources %}<a href="{{ url }}" target="_blank" rel="noreferrer">{{ name }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>
+  </section>
+
+  <section class="card dark">
+    <div class="hd" style="margin-bottom: 6px"><h2>Cari saham dividen Indonesia</h2></div>
+    <p style="margin-bottom: 14px">Lihat ranking saham dividen di Bursa Efek Indonesia, lengkap dengan yield dan riwayat pembagiannya, atau cek jadwal ex-date berikutnya.</p>
+    <div class="acts">
+      <a class="btn lime" href="/saham-dividen">Ranking saham dividen →</a>
+      <a class="btn ghost" href="/kalender-dividen">Kalender dividen</a>
+    </div>
+  </section>
+
+  <script type="application/json" id="tax-data">{{ data_json | safe }}</script>
+  {% raw %}
+  <script>
+  (() => {
+    const REGIONS = [
+      { k: 'world', t: 'Dunia', h: 'dunia' },
+      { k: 'sea', t: 'Asia Tenggara', h: 'asia-tenggara', rot: [-112, -6], box: [[92, -12], [130, 25]] },
+      { k: 'asia', t: 'Asia', h: 'asia', rot: [-100, -28], box: [[60, -12], [150, 55]] },
+      { k: 'me', t: 'Timur Tengah', h: 'timur-tengah', rot: [-43, -28], box: [[24, 12], [63, 42]] },
+      { k: 'eu', t: 'Eropa', h: 'eropa', rot: [-12, -53], box: [[-25, 34], [45, 71]] },
+      { k: 'am', t: 'Amerika', h: 'amerika', rot: [90, -12], box: [[-140, -56], [-34, 72]] },
+      { k: 'af', t: 'Afrika', h: 'afrika', rot: [-18, -2], box: [[-20, -36], [54, 38]] },
+      { k: 'oc', t: 'Oseania', h: 'oseania', rot: [-150, 25], box: [[110, -48], [180, 0]] },
+    ];
+    const BANDS = [[10, 'di bawah 10%'], [20, '10–20%'], [30, '20–30%'], [40, '30–40%'], [50, '40–50%'], [Infinity, '50% ke atas']];
+    const MEASURE = { comb: 'Pajak gabungan', corp: 'Pajak korporasi', div: 'Pajak dividen' };
+    const OUTSIDE = '#e9eeeb', SELECTED = '#d97706';
+    const W = 900, H = 620;
+    // Pinned, and checked against these hashes before use
+    const LIBS = [
+      ['https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js', 'sha384-su5kReKyYlIFrI62mbQRKXHzFobMa7BHp1cK6julLPbnYcCW9NIZKJiTODjLPeDh'],
+      ['https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js', 'sha384-9dCJK6nh7skY14HrcvlLYlFga9/MehJjL9ONWRflmiXNRuf8p2jiF4Y5PR881PTq'],
+    ];
+    const SHAPES = ['https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json', 'sha384-Aw4s9pX1PTPntIYkZ/qV9IYiF5Gv8eTl6Dd/TT56zfO1Wwd+owFwYUuuXNUMrWkc'];
+
+    const $ = id => document.getElementById(id);
+    const DATA = JSON.parse($('tax-data').textContent);
+    const byId = new Map(DATA.map(d => [d.id, d]));
+    const byIso = new Map(DATA.map(d => [d.iso, d]));
+    const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const num = v => String(Math.round(v * 10) / 10).replace('.', ',');
+    const pct = v => v == null ? 'n/a' : num(v) + '%';
+    const bandColor = v => `var(--b${BANDS.findIndex(b => v < b[0])})`;
+    const median = values => {
+      const s = [...values].sort((a, b) => a - b), n = s.length;
+      return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2;
+    };
+    const combined = (d, inv) => d.corp == null || d[inv] == null ? null : d.corp + (100 - d.corp) * d[inv] / 100;
+
+    // Region, measure, investor, selected country, full ranking
+    const S = { r: 'world', m: 'comb', i: 'res', sel: 'IDN', all: false };
+    const region = k => REGIONS.find(r => r.k === k);
+    const regionFromHash = () => REGIONS.find(r => r.h === location.hash.slice(1))?.k;
+    const inRegion = (d, k = S.r) => k === 'world' || d.regions.includes(k);
+    const value = d => S.m === 'corp' ? d.corp : S.m === 'div' ? d[S.i] : combined(d, S.i);
+    const ranked = () => DATA.filter(d => inRegion(d) && value(d) != null).sort((a, b) => value(b) - value(a));
+
+    S.r = regionFromHash() || 'world';
+    if (!inRegion(byIso.get(S.sel))) S.sel = null;
+
+    $('regions').innerHTML = REGIONS.map(r => `<button type="button" data-r="${r.k}">${r.t}</button>`).join('');
+    $('countries').innerHTML = DATA.map(d => `<option value="${esc(d.name)}"></option>`).join('');
+    $('legend').innerHTML = BANDS.map((b, i) => `<span><i style="background:var(--b${i})"></i>${b[1]}</span>`).join('')
+      + '<span><i class="nodata"></i>tidak ada data</span>';
+
+    function controls() {
+      const press = (attr, key) => document.querySelectorAll(`#atlas [data-${attr}]`).forEach(b => b.setAttribute('aria-pressed', b.dataset[attr] === S[key]));
+      press('r', 'r'); press('m', 'm'); press('i', 'i');
+      // The corporate rate is the same for every shareholder
+      document.querySelectorAll('#atlas [data-i]').forEach(b => { b.disabled = S.m === 'corp'; });
+      const who = S.m === 'corp' ? '' : S.i === 'res' ? ', investor lokal dengan tarif tertinggi' : ', investor asing perorangan sebelum keringanan perjanjian pajak';
+      $('caption').textContent = `${region(S.r).t}: ${MEASURE[S.m].toLowerCase()}${who}. ${ranked().length} negara dengan data. Pilih negara di peta untuk rinciannya.`;
+    }
+
+    function detail() {
+      const d = S.sel ? byIso.get(S.sel) : ranked()[0];
+      if (!d) { $('detail').innerHTML = '<p class="note">Tidak ada data untuk tampilan ini.</p>'; return; }
+      const dividend = d[S.i], total = combined(d, S.i);
+      const who = S.i === 'res' ? 'investor lokal, tarif tertinggi' : 'investor asing perorangan';
+      let split;
+      if (total != null) {
+        const parts = [['Pajak korporasi', d.corp, 'var(--corp)'], ['Pajak dividen', total - d.corp, 'var(--div)'], ['Diterima pemegang saham', 100 - total, 'var(--keep)']];
+        const text = parts.map(p => `${p[0]} ${num(p[1])}`);
+        split = `<p class="note">Dari setiap 100 laba perusahaan yang dibagikan:</p>
+          <div class="split" role="img" aria-label="${text.join(', ')}">${parts.filter(p => p[1] > 0).map(p => `<div style="width:${p[1]}%;background:${p[2]}"></div>`).join('')}</div>
+          <div class="keys">${parts.map((p, i) => `<span><i style="background:${p[2]}"></i>${text[i]}</span>`).join('')}</div>`;
+      } else {
+        const missing = dividend != null ? 'Sumber tidak mencantumkan tarif korporasinya.'
+          : S.i === 'res' ? 'Sumber tidak memberi satu tarif dividen untuk investor lokal; biasanya karena dividen dipajaki dengan tarif progresif.'
+          : 'Sumber tidak mencantumkan tarif untuk investor asing.';
+        split = `<p class="note">${missing}</p>`;
+      }
+      $('detail').innerHTML = `<p class="note">${S.sel ? 'Negara pilihan' : 'Tertinggi di tampilan ini'} · ${who}</p>
+        <h2>${esc(d.name)}</h2>
+        <dl class="cells"><div class="cell"><dt>Korporasi</dt><dd>${pct(d.corp)}</dd></div><div class="cell"><dt>Dividen</dt><dd>${pct(dividend)}</dd></div><div class="cell"><dt>Gabungan</dt><dd>${pct(total)}</dd></div></dl>
+        ${split}${d.note ? `<p class="note extra">${esc(d.note)}</p>` : ''}`;
+    }
+
+    function rank() {
+      const rows = ranked(), max = Math.max(60, ...rows.map(value));
+      const row = d => `<button type="button" class="rk" data-iso="${d.iso}" aria-pressed="${d.iso === S.sel}"><span>${esc(d.name)}</span><span><span class="bar" style="width:${value(d) / max * 100}%"></span></span><span class="v">${pct(value(d))}</span></button>`;
+      const cut = rows.length > 24 && !S.all;
+      $('rankTitle').textContent = `Ranking ${region(S.r).t}: ${MEASURE[S.m].toLowerCase()}`;
+      $('rank').innerHTML = cut
+        ? rows.slice(0, 12).map(row).join('') + `<p class="note gap">… ${rows.length - 24} negara lain …</p>` + rows.slice(-12).map(row).join('')
+        : rows.map(row).join('');
+      $('more').hidden = rows.length <= 24;
+      $('more').textContent = S.all ? 'Tampilkan 12 teratas dan terbawah' : `Tampilkan semua ${rows.length} negara`;
+    }
+
+    function compareRegions() {
+      const SCALE = 60;
+      const rows = REGIONS.slice(1).map(r => ({ r, v: DATA.filter(d => inRegion(d, r.k)).map(value).filter(v => v != null) }))
+        .filter(x => x.v.length)
+        .map(x => ({ ...x, mid: median(x.v), lo: Math.min(...x.v), hi: Math.max(...x.v) }))
+        .sort((a, b) => b.mid - a.mid);
+      const who = S.m === 'corp' ? '' : S.i === 'res' ? ' untuk investor lokal dengan tarif tertinggi' : ' untuk investor asing perorangan';
+      $('regSub').textContent = `${MEASURE[S.m]}${who}, pada skala 0–${SCALE}%. Pilih wilayah untuk membukanya di peta.`;
+      $('regRows').innerHTML = rows.map(x => `<button type="button" class="rg" data-go="${x.r.k}" title="${x.r.t}: ${pct(x.lo)} sampai ${pct(x.hi)}, median ${pct(x.mid)}">
+        <span>${x.r.t}</span>
+        <span class="track"><span class="range" style="left:${x.lo / SCALE * 100}%;width:${Math.max(1, (x.hi - x.lo) / SCALE * 100)}%"></span><span class="med" style="left:calc(${x.mid / SCALE * 100}% - 2px)"></span></span>
+        <span class="v">${pct(x.mid)} <span class="note">${x.v.length} negara</span></span></button>`).join('');
+    }
+
+    /* Map */
+    let world = null, shapes, dots, labels;
+    const tip = $('tip');
+    const dataOf = f => byId.get(String(f.id));
+
+    function showTip(event, d) {
+      if (!d) { hideTip(); return; }
+      tip.innerHTML = `<strong>${esc(d.name)}</strong><br><span>Korporasi ${pct(d.corp)} · Dividen ${pct(d[S.i])}</span><br>Gabungan <strong>${pct(combined(d, S.i))}</strong>`;
+      const box = tip.parentElement.getBoundingClientRect();
+      let x = event.clientX - box.left + 14, y = event.clientY - box.top + 14;
+      if (x + tip.offsetWidth > box.width - 6) x -= tip.offsetWidth + 28;
+      if (y + tip.offsetHeight > box.height - 6) y -= tip.offsetHeight + 28;
+      tip.style.transform = `translate(${Math.max(6, x)}px, ${Math.max(6, y)}px)`;
+      tip.style.opacity = 1;
+    }
+    function hideTip() { tip.style.opacity = 0; }
+
+    // The biggest polygon of a country, so France's label isn't pulled towards French Guiana
+    function mainland(feature, path) {
+      if (feature.geometry.type !== 'MultiPolygon') return feature;
+      const parts = feature.geometry.coordinates.map(c => ({ type: 'Feature', geometry: { type: 'Polygon', coordinates: c } }));
+      return parts.reduce((best, part) => path.area(part) > path.area(best) ? part : best);
+    }
+
+    function drawMap() {
+      if (!world) return;
+      hideTip();
+      const R = region(S.r), isWorld = R.k === 'world';
+      const projection = isWorld
+        ? d3.geoNaturalEarth1().fitExtent([[6, 6], [W - 6, H - 6]], { type: 'FeatureCollection', features: world })
+        : d3.geoAzimuthalEqualArea().rotate(R.rot).fitExtent([[8, 8], [W - 8, H - 8]], d3.geoGraticule().extent(R.box).outline()).clipExtent([[0, 0], [W, H]]);
+      const path = d3.geoPath(projection);
+      $('map').innerHTML = '';
+      const svg = d3.select('#map').append('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('role', 'img').attr('aria-label', `Peta pajak dividen ${R.t}`);
+      const hatch = svg.append('defs').append('pattern').attr('id', 'nodata').attr('width', 5).attr('height', 5).attr('patternUnits', 'userSpaceOnUse').attr('patternTransform', 'rotate(45)');
+      hatch.append('rect').attr('width', 5).attr('height', 5).attr('fill', '#fff');
+      hatch.append('rect').attr('width', 1.4).attr('height', 5).attr('fill', '#b9c8c0');
+
+      const visible = world.filter(f => path(f));
+      const interactive = (selection, get) => selection
+        .style('cursor', x => get(x) ? 'pointer' : 'default')
+        .on('mousemove', (e, x) => showTip(e, get(x))).on('mouseleave', hideTip)
+        .on('click', (e, x) => { const d = get(x); if (d) select(d.iso); });
+      shapes = interactive(svg.append('g').selectAll('path').data(visible).join('path').attr('d', path), dataOf);
+
+      const small = [], named = [];
+      visible.forEach(f => {
+        const d = dataOf(f);
+        if (!d || !inRegion(d)) return;
+        const part = mainland(f, path), area = path.area(part), p = path.centroid(part);
+        if (!isFinite(p[0])) return;
+        if (!isWorld && area > (R.k === 'sea' ? 150 : 650)) named.push({ d, p });
+        if (area < (isWorld ? 6 : 22)) small.push({ d, p });
+      });
+      dots = interactive(svg.append('g').selectAll('circle').data(small).join('circle')
+        .attr('cx', x => x.p[0]).attr('cy', x => x.p[1]).attr('r', isWorld ? 3.5 : 6), x => x.d);
+      labels = svg.append('g').selectAll('text').data(named).join('text').attr('class', 'lbl')
+        .attr('text-anchor', 'middle').attr('dy', '.35em').attr('x', x => x.p[0]).attr('y', x => x.p[1]);
+      paint();
+    }
+
+    function fill(d) {
+      if (!d) return S.r === 'world' ? 'url(#nodata)' : OUTSIDE;
+      if (!inRegion(d)) return OUTSIDE;
+      return value(d) == null ? 'url(#nodata)' : bandColor(value(d));
+    }
+
+    function paint() {
+      if (!shapes) return;
+      const chosen = d => !!d && d.iso === S.sel;
+      shapes.style('fill', f => fill(dataOf(f)))
+        .attr('stroke', f => chosen(dataOf(f)) ? SELECTED : '#fff')
+        .attr('stroke-width', f => chosen(dataOf(f)) ? 2.4 : .6);
+      shapes.filter(f => chosen(dataOf(f))).raise();
+      dots.style('fill', x => fill(x.d))
+        .attr('stroke', x => chosen(x.d) ? SELECTED : '#3c5148')
+        .attr('stroke-width', x => chosen(x.d) ? 2.4 : .8);
+      labels.text(x => value(x.d) == null ? '' : Math.round(value(x.d)) + '%');
+    }
+
+    /* State changes */
+    function refresh() { controls(); detail(); rank(); compareRegions(); paint(); }
+
+    function select(iso) {
+      S.sel = S.sel === iso ? null : iso;
+      detail(); rank(); paint();
+    }
+
+    function openRegion(k) {
+      if (S.r === k) return;
+      S.r = k;
+      S.all = false;
+      if (S.sel && !inRegion(byIso.get(S.sel))) S.sel = null;
+      history.replaceState(null, '', '#' + region(k).h);
+      drawMap();
+      refresh();
+    }
+
+    $('atlas').addEventListener('click', event => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      const { r, m, i, iso, go } = button.dataset;
+      if (r) openRegion(r);
+      else if (m) { S.m = m; refresh(); }
+      else if (i) { S.i = i; refresh(); }
+      else if (iso) {
+        select(iso);
+        // The list was redrawn, so put the keyboard focus back
+        $('rank').querySelector(`[data-iso="${iso}"]`)?.focus({ preventScroll: true });
+      }
+      else if (go) { openRegion(go); $('atlas').scrollIntoView({ block: 'start' }); }
+      else if (button.id === 'more') { S.all = !S.all; rank(); }
+    });
+    $('search').addEventListener('change', event => {
+      const query = event.target.value.trim().toLowerCase();
+      if (!query) return;
+      const d = DATA.find(x => x.name.toLowerCase() === query) || DATA.find(x => x.name.toLowerCase().startsWith(query));
+      if (!d) return;
+      if (!inRegion(d)) openRegion('world');
+      S.sel = null;
+      select(d.iso);
+      event.target.value = '';
+    });
+    addEventListener('hashchange', () => { const k = regionFromHash(); if (k) openRegion(k); });
+
+    refresh();
+
+    // Everything above works without the map, which is loaded last
+    const loadScript = ([src, integrity]) => new Promise((resolve, reject) => {
+      document.head.append(Object.assign(document.createElement('script'), { src, integrity, crossOrigin: 'anonymous', onload: resolve, onerror: reject }));
+    });
+    const loadShapes = fetch(SHAPES[0], { integrity: SHAPES[1] }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+    Promise.all([loadShapes, ...LIBS.map(loadScript)]).then(([topology]) => {
+      // Ashmore and Cartier share Australia's id and would get a dot of their own
+      const skip = ['Antarctica', 'Ashmore and Cartier Is.'];
+      world = topojson.feature(topology, topology.objects.countries).features.filter(f => !skip.includes(f.properties.name));
+      drawMap();
+    }).catch(() => { $('map').innerHTML = '<div class="mapmsg">Peta tidak bisa dimuat. Coba muat ulang halaman; ranking dan tabel tetap bisa dipakai.</div>'; });
+  })();
+  </script>
+  {% endraw %}
+{% endblock %}
